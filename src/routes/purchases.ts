@@ -27,7 +27,10 @@ export const purchaseRoutes: FastifyPluginAsync<PurchaseRoutesOptions> = async (
     async (request) => customers.get(request.params.id));
   app.post<{ Params: { id: string }; Headers: { 'idempotency-key': string }; Body: { branchId?: string } }>(
     '/quotes/:id/redeem', { schema: redeemSchema }, async (request, reply) => {
-      const result = await purchases.confirm(request.params.id, request.headers['idempotency-key'], request.body?.branchId ?? null);
+      const result = await purchases.confirm(
+        request.params.id, request.headers['idempotency-key'], request.body?.branchId ?? null,
+        (ms) => { reply.header('server-timing', `customer_lock;dur=${ms.toFixed(3)}`); },
+      );
       if (result.status === 'reconfirmation_required') {
         return reply.code(409).send({
           ...result,

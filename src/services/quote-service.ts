@@ -29,7 +29,7 @@ export class QuoteService {
     private readonly options: QuoteServiceOptions = {},
   ) {}
 
-  async create(input: unknown, customerId?: string) {
+  async create(input: unknown, customerId?: string, observeLookupMs?: (duration: number) => void) {
     try {
       validateCart(input);
     } catch (error) {
@@ -39,7 +39,7 @@ export class QuoteService {
       throw error;
     }
     const cart = structuredClone(input);
-    const snapshot = this.rules.capture();
+    const snapshot = await this.rules.capture(observeLookupMs);
     const timestamp = this.now();
     const pricedAt = timestamp.toISOString();
     let customer;

@@ -31,7 +31,12 @@ export const pricingRoutes: FastifyPluginAsync<PricingRoutesOptions> = async (ap
     async (request) => rules.get(request.params.id));
   app.get('/rules/active', async () => rules.getActive());
   app.post<{ Body: { cart: unknown; customerId?: string } }>('/quotes', { schema: { body: createQuote } },
-    async (request, reply) => reply.code(201).send(await quotes.create(request.body.cart, request.body.customerId)));
+    async (request, reply) => {
+      const quote = await quotes.create(request.body.cart, request.body.customerId, (ms) => {
+        reply.header('server-timing', `active_lookup;dur=${ms.toFixed(3)}`);
+      });
+      return reply.code(201).send(quote);
+    });
   app.get<{ Params: { id: string } }>('/quotes/:id', { schema: { params: idParams } },
     async (request) => quotes.get(request.params.id));
   app.get<{ Params: { id: string } }>('/quotes/:id/replay', { schema: { params: idParams } },

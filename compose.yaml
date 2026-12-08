@@ -1,19 +1,51 @@
+x-backend: &backend
+  image: promotion-pricing-backend:local
+  pull_policy: never
+  depends_on:
+    db:
+      condition: service_healthy
+  healthcheck:
+    test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r => { if (!r.ok) process.exitCode = 1 })"]
+    interval: 3s
+    timeout: 3s
+    retries: 10
+  stop_grace_period: 30s
+
+x-backend-env: &backend-env
+  PORT: "3000"
+  DATABASE_URL: postgresql://${POSTGRES_USER:-pricing}:${POSTGRES_PASSWORD:-pricing}@db:5432/${POSTGRES_DB:-pricing}
+
 services:
-  app:
+  backend1:
+    <<: *backend
     build: .
     environment:
-      PORT: "3000"
-      DATABASE_URL: postgresql://${POSTGRES_USER:-pricing}:${POSTGRES_PASSWORD:-pricing}@db:5432/${POSTGRES_DB:-pricing}
+      <<: *backend-env
+      INSTANCE_ID: backend1
+
+  backend2:
+    <<: *backend
+    environment:
+      <<: *backend-env
+      INSTANCE_ID: backend2
+
+  nginx:
+    image: nginx:1.28-alpine
     ports:
-      - "${PORT:-3000}:3000"
+      - "${PORT:-3000}:8080"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
     depends_on:
-      db:
+      backend1:
+        condition: service_healthy
+      backend2:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r => { if (!r.ok) process.exitCode = 1 })"]
-      interval: 5s
+      test: ["CMD", "wget", "-Y", "off", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 3s
       timeout: 3s
-      retries: 5
+      retries: 10
+    stop_grace_period: 15s
 
   db:
     image: postgres:17-alpine

@@ -16,7 +16,15 @@ try {
   }
 
   const { db, pool } = createDatabase(databaseUrl);
-  const server = buildApp({ logger: true }, { db });
+  const server = buildApp({ logger: true }, {
+    db,
+    instanceId: process.env.INSTANCE_ID ?? 'local',
+    poolStats: () => ({
+      active: pool.totalCount - pool.idleCount,
+      waiting: pool.waitingCount,
+      limit: pool.options.max,
+    }),
+  });
   app = server;
   pool.on('error', (error) => server.log.error({ err: error }, 'Idle PostgreSQL connection failed'));
   server.addHook('onClose', async () => pool.end());

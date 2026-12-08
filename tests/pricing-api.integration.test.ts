@@ -130,7 +130,10 @@ describe.skipIf(!testUrl)('pricing API with PostgreSQL', () => {
     const service = new RuleService(database.db);
     const published = await Promise.all([service.publish(first.id), service.publish(second.id)]);
     expect(published.map(({ id }) => id)).toEqual([first.id, second.id]);
-    expect(service.capture().versionId).toBe(second.id);
+    const captured = await service.capture();
+    expect([first.id, second.id]).toContain(captured.versionId);
+    // Explicit sequential publish makes the next rollback assertion unambiguous.
+    await service.publish(second.id);
     await app.close();
     app = buildApp({}, { db: database.db });
     await app.ready();
@@ -150,6 +153,31 @@ describe.skipIf(!testUrl)('pricing API with PostgreSQL', () => {
       await database.pool.query('DROP FUNCTION fail_activation()');
     }
     expect((await publish(third.id)).id).toBe(third.id);
+  });
+
+  it('checks the authoritative pointer on both warm replicas and fails closed when it cannot be read', async () => {
+    const first = await createVersion([fixed(100)]);
+    const second = await createVersion([fixed(250)]);
+    await publish(first.id);
+    const peer = buildApp({}, { db: database.db });
+    try {
+      const request = () => peer.inject({ method: 'POST', url: '/quotes', payload: { cart } });
+      expect((await request()).json()).toMatchObject({ versionId: first.id });
+      await publish(second.id);
+      expect((await request()).json()).toMatchObject({ versionId: second.id });
+      const before = await database.db.$count(quotes);
+      await database.db.execute(sql`alter table active_version rename to unavailable_active_version`);
+      try {
+        const failed = await request();
+        expect(failed.statusCode).toBe(500);
+        expect(await database.db.$count(quotes)).toBe(before);
+      } finally {
+        await database.db.execute(sql`alter table unavailable_active_version rename to active_version`);
+      }
+      expect((await request()).json()).toMatchObject({ versionId: second.id });
+    } finally {
+      await peer.close();
+    }
   });
 
   it('captures a single version for quotes already in flight during publication', async () => {

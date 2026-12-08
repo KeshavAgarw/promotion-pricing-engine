@@ -476,10 +476,9 @@ recalculated result. The current implementation supports algorithm
 version `1`; future incompatible versions require retaining the old
 implementation for replay.
 
-The cache guarantee applies to one serving process. Other processes do
-not automatically adopt a local publication. Coordinated multi-replica
-activation remains later work. The Phase 5 routes have no application
-authentication and are intended for a trusted assessment environment.
+Phase 5 originally used a single-process active cache. Phase 7
+supersedes that policy with an authoritative pointer lookup on both
+replicas. The assessment routes have no application authentication.
 
 ### Real PostgreSQL tests and preliminary performance
 
@@ -594,9 +593,9 @@ These endpoints assume a trusted assessment environment. Authentication
 and authorization are outside this phase. The concurrency tests cover
 independent processes' database locking protocol using two independent
 Fastify app instances and pools in one test environment. Coordinated
-rule publishing, Docker replicas, load balancing, and a throughput test
-remain later work. Hot customers deliberately serialise and can queue
-pool connections under bursts.
+rule publishing and Docker replica verification are described in Phase 7.
+Hot customers deliberately serialise and can queue pool connections
+under bursts.
 
 ### Verification and preliminary timings
 
@@ -635,3 +634,161 @@ samples. That fixture uses anonymous quotes.
 
 These are preliminary latency measurements. They do not establish HTTP
 throughput or validate a Docker-based two-replica deployment.
+
+## Phase 7 deployment and coordinated publication
+
+```sh
+cp .env.example .env
+docker compose up --build --wait
+curl -i http://localhost:3000/health
+docker compose down
+```
+
+Nginx is the only published application endpoint. It uses round-robin
+routing to `backend1` and `backend2`, which share the same image and
+PostgreSQL database. Both take the same session advisory lock while
+checking and applying migrations before listening. The Compose health
+checks gate initial startup. Graceful shutdown closes Fastify and its
+database pool. The PostgreSQL volume survives `docker compose down`;
+the database port is bound to loopback for diagnostics and tests.
+
+Responses carry `X-Instance-Id`. Quote and confirmation diagnostics
+include the active lookup or customer-lock query in `Server-Timing`
+and pool gauges in `X-Pool-Active`, `X-Pool-Waiting` and
+`X-Pool-Limit`. The gauges sample pool occupancy at response time.
+Direct diagnostics use `docker compose exec -T backend1` or
+`backend2` and loopback inside that container, without a public port.
+
+Nginx re-resolves backend names with Docker DNS and uses passive
+failure detection. It can select the other backend on a connection
+failure. Nginx's default non-idempotent protection prevents forwarding
+a POST to a second backend once it has been sent upstream. If the
+client loses a purchase response, retry at the API using the same key.
+A request already sent or a request during DNS convergence can fail.
+The liveness endpoint alone does not check database availability.
+
+### Publication consistency
+
+The chosen design uses an authoritative active-version lookup for each
+quote, plus immutable compiled caches keyed by rule version. This
+adds one small PostgreSQL read per request. A warm replica avoids
+reading and compiling the complete rule set. Cold requests for the
+same version share one concurrent cache fill on that replica. The
+database is required at admission, and a pointer read failure returns
+an error even if an older snapshot is cached.
+
+A coordinated preparation and activation barrier could remove the
+lookup but requires defining live membership, fencing stale peers,
+and recovering partial preparation after a crash. Asynchronous
+notifications alone leave a window when one replica can still serve
+an old version. This deployment uses neither mechanism.
+
+Publication validates and compiles the immutable version first.
+Concurrent publishers lock the singleton pointer row in PostgreSQL.
+The transaction commit is the **linearization point**. A quote
+captures the pointer observed by its PostgreSQL read, and remains on
+that version until its response is stored. Quotes whose pointer reads
+begin after a successful publication response see that version or a
+later committed version. This also applies if another version is
+published before a cold cache fill completes.
+
+Publication proceeds with either replica unavailable. If a publisher
+dies before commit, the transaction rolls back. If it dies after
+commit, the surviving replica sees the new pointer. Clients can check
+`GET /rules/active` after a lost publication response. Restarted
+replicas read and compile the authoritative active version before
+accepting traffic. No notification has to be replayed.
+
+### Reproducing verification
+
+Use an assessment database. The Compose harness creates test records
+and restarts or kills services on purpose. The k6 harness publishes a
+load fixture and persists quotes.
+
+```sh
+TEST_DATABASE_URL=postgresql://pricing:pricing@127.0.0.1:5432/postgres npm test
+npm run typecheck
+npm run build
+docker compose config --quiet
+node --env-file-if-exists=.env harness/compose-replicas.mjs
+k6 run --quiet harness/phase7-load.js
+node harness/benchmark-optimizer.mjs
+```
+
+Set `BASE_URL` and `DATABASE_URL` for a nondefault deployment.
+The Compose harness uses PostgreSQL locks and observed waits to
+synchronise in-flight quotes and interrupted publications. A test
+relay discards responses after verifying the corresponding commit.
+The harness checks prices, promotions, and traces against simple
+independent expectations and reconciles purchases in PostgreSQL.
+
+The k6 harness offers 25, 50, 100 and 200 requests per second in
+eight-second steps with gaps. It uses 30 lines, 500 active rules,
+and a mix of fixed, percentage, order, bundle and Buy X Get Y offers.
+Only responses with the expected version and price count as successes.
+Dropped iterations are requests the load generator could not start.
+Latency percentiles cover successful requests. These are preliminary
+same-host measurements, and the original difficult overlapping-bundle
+benchmark remains part of the in-process suite.
+
+### Phase 7 observed results
+
+The Compose harness observed 105 quotes during publication and 48
+explicitly submitted after successful publication. Both replicas
+handled quotes. The held quote returned the earlier version with its
+original price, while all explicitly post-publication quotes used the
+new version. All 200 historical replays matched. The harness verified
+rollback before activation, survival of a committed publication with a
+lost response, one-replica failover and restart, and recovery of quotes,
+rules, orders and redemptions after restarting both replicas and
+PostgreSQL. The survivor probe observed no transient HTTP errors in
+this run.
+
+| One-line diagnostic (ms) | Quote p50 / p95 | Active lookup p50 / p95 |
+|---|---:|---:|
+| Nginx | 7.026 / 24.146 | 1.197 / 3.076 |
+| Direct backend1 | 7.422 / 13.731 | 1.018 / 1.877 |
+| Direct backend2 | 6.103 / 14.306 | 0.939 / 2.553 |
+| Nginx during publication | 17.492 / 51.268 | 2.206 / 8.038 |
+
+Four measured publications had p50 **22.437 ms** and p95
+**33.775 ms**.
+
+Each of the three 200-request redemption rounds reached each replica
+100 times and produced one order at 800 minor units and 199
+reconfirmation quotes at 1,000 minor units. SQL verified one matching
+visit and restricted redemption and 199 replacement records per round.
+The opposite replica returned the original order on retry. There were
+no unexpected HTTP results. The largest response-time pool sample was
+10 active and 89 waiting on a replica.
+
+| Redemption round | Confirmation p50 / p95 (ms) | Customer-lock query p50 / p95 (ms) |
+|---|---:|---:|
+| 1 | 1742.203 / 2497.324 | 180.995 / 358.815 |
+| 2 | 1076.002 / 1896.894 | 144.266 / 293.020 |
+| 3 | 1006.147 / 1628.565 | 134.644 / 248.248 |
+
+| Offered rps | Achieved successful rps | Successful | Dropped | Backend1 / backend2 | Successful latency p50 / p95 / p99 (ms) |
+|---:|---:|---:|---:|---:|---:|
+| 25 | 25.125 | 201 | 0 | 101 / 100 | 20.311 / 194.582 / 230.786 |
+| 50 | 50.000 | 400 | 0 | 199 / 201 | 17.384 / 174.518 / 221.099 |
+| 100 | 88.000 | 704 | 97 | 353 / 351 | 797.724 / 1717.247 / 2312.087 |
+| 200 | 116.625 | 933 | 668 | 467 / 466 | 1466.240 / 4048.211 / 4607.991 |
+
+The attempted requests had zero HTTP or price-validation errors and
+zero search-budget failures. Achieved rate divides completed successes
+by the offered window and includes requests that finish during the
+grace period. At 200 offered rps, the per-replica pool samples reached
+10 active and 96 waiting. Active pointer lookup p95 rose to 944.815 ms
+including pool checkout and database latency. The load generator and
+deployment shared a Cloud workspace with a two-CPU quota. Docker
+reported shared-looking CPU and memory samples across services, so
+these measurements cannot attribute resource use to individual
+containers. The 200-rps throughput target remains unverified.
+
+All unchanged in-process fixtures still proved optimality with zero
+budget failures. Complete pricing p50/p95 in milliseconds follows.
+
+- Sparse item discounts ran at 0.784 / 1.945 ms.
+- Dense stackable item discounts ran at 1.777 / 2.434 ms.
+- Overlapping bundles ran at 20.096 / 64.335 ms.

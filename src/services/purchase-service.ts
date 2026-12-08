@@ -39,7 +39,9 @@ export class PurchaseService {
     return order;
   }
 
-  async confirm(quoteId: string, key: string, branchId: string | null): Promise<Result> {
+  async confirm(
+    quoteId: string, key: string, branchId: string | null, observeLockMs?: (duration: number) => void,
+  ): Promise<Result> {
     // UUID text is case-insensitive; idempotency compares canonical IDs.
     quoteId = quoteId.toLowerCase();
 
@@ -73,7 +75,9 @@ export class PurchaseService {
       const started = performance.now();
       const [locked] = await tx.select({ id: customers.id }).from(customers)
         .where(eq(customers.id, customerId)).for('update');
-      this.observeCustomerLockMs?.(performance.now() - started);
+      const lockMs = performance.now() - started;
+      this.observeCustomerLockMs?.(lockMs);
+      observeLockMs?.(lockMs);
       if (!locked) throw new ServiceError(404, 'customer_not_found', 'Customer not found');
 
       const [alreadyOrdered] = await tx.select({ id: orders.id }).from(orders).where(eq(orders.quoteId, quoteId));

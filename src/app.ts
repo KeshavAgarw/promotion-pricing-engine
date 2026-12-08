@@ -17,6 +17,8 @@ export function buildApp(
     db: Database;
     quoteOptions?: QuoteServiceOptions;
     observeCustomerLockMs?: (duration: number) => void;
+    instanceId?: string;
+    poolStats?: () => { active: number; waiting: number; limit: number };
   },
 ) {
   const app = Fastify({
@@ -36,6 +38,17 @@ export function buildApp(
     request.log.error({ err: error }, 'Request failed');
     return reply.code(500).send({ error: { code: 'internal_error', message: 'Request could not be completed' } });
   });
+  if (dependencies?.instanceId) {
+    app.addHook('onSend', async (_request, reply) => {
+      reply.header('x-instance-id', dependencies.instanceId);
+      const stats = dependencies.poolStats?.();
+      if (stats) {
+        reply.header('x-pool-active', stats.active);
+        reply.header('x-pool-waiting', stats.waiting);
+        reply.header('x-pool-limit', stats.limit);
+      }
+    });
+  }
   app.register(healthRoutes);
   if (dependencies) {
     const rules = new RuleService(dependencies.db);
