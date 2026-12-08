@@ -116,19 +116,19 @@ can be attached to any rule type and are combined with AND.
   Fixed discounts are capped at the applicable price. The engine emits
   only positive savings.
 - **Buy X Get Y.** Each candidate reserves distinct qualifying units, then
-  takes the cheapest eligible reward units remaining in the original cart
-  snapshot. All ties at the last reward price are retained. If a qualifier
-  and a reward can swap roles, the reward must be the cheaper of the two
-  or the same price. Qualification uses original units and prices for
-  every candidate. The available reward set is evaluated at generation time.
+  evaluates rewards using original unit prices. All ties at the last reward
+  price are retained. A more expensive reward is conditional on other selected
+  applications reserving every cheaper eligible unit left outside the
+  candidate. If a qualifier and a reward can swap roles, the reward must be
+  the cheaper of the two or the same price.
 - **Bundles.** A bundle uses distinct units to fill the declared quantities.
   Its savings are the original sum of those units minus the bundle price.
   Different memberships are kept, and slot assignments consuming the same
   units are deduplicated.
 - **Thresholds.** The threshold is inclusive and uses the original subtotal
   before discounts. The threshold candidate has order scope and consumes
-  no individual units. A future optimiser will decide which order and
-  unit candidates can be applied together.
+  no individual units. The optimiser caps its nominal savings at the
+  remaining subtotal after unit discounts.
 - **History.** The current quote counts as the current visit. Each history
   entry is one completed visit, and only entries strictly before pricing
   in the same UTC calendar month count. The visit must be exactly Nth.
@@ -152,5 +152,86 @@ can be attached to any rule type and are combined with AND.
 
 For two $20 shirts and a $10 cap, the `free-cap` candidate consumes all
 three units and saves $10. The `shirt-40` rule emits two candidates worth
-$8 each, one per shirt. Phase 3 will use the overlapping unit IDs to
-compare the free-cap candidate with the pair of shirt candidates.
+$8 each, one per shirt. Phase 3 uses the overlapping unit IDs to choose
+the two shirt candidates, producing a $34 total.
+
+## Phase 3 exact pricing
+
+Call `priceCart(cart, rules, context, { maxNodes })` from
+`src/engine/price-cart.ts`. The function returns the original subtotal,
+total discount, final total, selected applications with their applied
+savings and unit IDs, rejected applications, and a deterministic trace.
+An order application lists the whole cart as its affected scope. Its
+savings have no per-line allocation. An empty cart is valid and prices
+at zero. Use `optimizePromotions` directly with expanded units and
+generated candidates to inspect timing and node statistics separately.
+
+### Combination rules
+
+- A non-stackable rule is exclusive of every other rule for the quote.
+  It can still repeat on disjoint units when its application limit allows.
+- Each exclusivity group permits one rule ID. Multiple applications of
+  that rule can share the group, subject to overlap and application limits.
+- Buy X Get Y and bundles reserve all consumed units exclusively. A
+  qualifying Buy X Get Y unit is reserved even though its price is unchanged.
+  Stackable fixed and percentage item offers can share a unit. Their
+  nominal savings use the original price, and the combined applied savings
+  stop at the unit price.
+- Order offers can accompany stackable unit offers and other stackable
+  order offers subject to group and rule limits. Order benefits have
+  nominal savings based on the original subtotal. They apply after unit
+  benefits, each capped at the remaining subtotal. An application must
+  contribute at least one minor unit when reached in this sequence.
+- Unit applications run before order applications. Within each scope,
+  apply nominal savings descending, priority descending, then rule and
+  candidate IDs ascending. This gives capped discounts a stable amount.
+  Application limits are enforced per rule ID across the quote.
+
+### Search and correctness
+
+The optimiser gives each candidate an include branch and an exclude branch.
+The include branch checks unit reservations, exclusivity groups, stackability,
+and per-rule application limits against the current selection. When the
+selection is complete, it also checks that other chosen applications reserved
+any cheaper rewards required by a conditional Buy X Get Y candidate.
+
+The bound adds the savings already applied to the smaller of the remaining
+cart subtotal and the sum of all remaining candidates' nominal savings.
+The nominal sum is itself capped at the cart subtotal to keep arithmetic
+within safe integers. Each future candidate can contribute at most its
+nominal savings, and none can reduce the total below zero. Ignoring
+conflicts and individual unit caps can overestimate the final savings,
+which is safe for pruning. The search discards a branch only when its
+bound is strictly below the best known savings. A branch with the same
+bound can still win on priority or stable IDs. Every subset is reached,
+skipped due to an infeasible include, or pruned below the incumbent, so
+a completed search proves the best final price under these rules.
+
+Ties compare selected priority lists sorted in descending order.
+The first higher priority wins. If one list is a prefix of the other,
+the shorter list wins. For identical priority lists, compare the
+corresponding rule ID and candidate ID pairs in ascending lexicographic
+order using JavaScript string ordering. Rejections label candidates
+found in another optimum as `tie_break`. Otherwise a specific conflict
+can describe why a candidate cannot join the chosen selection.
+`worse_total` indicates a candidate that appeared in no optimum and
+had no more specific reported conflict. Generation rejections preserve
+the original eligibility detail under `not_eligible`.
+
+For `n` candidates the worst-case search visits O(2ⁿ) nodes. Each
+include or undo touches the candidate's units, and complete equal-price
+solutions require ordering the selected applications. Sorting and bound
+setup cost O(n log n). With at most `u` units per candidate, the explicit
+depth-first stack and rollback records use O(n × u) worst-case space.
+The retained cart-unit and 100,000 generation-step limits apply before
+search. The default search budget is 100,000 nodes, and exceeding it
+throws `SearchBudgetExceededError` with diagnostics and no quote.
+Many overlapping candidates or equal savings can exhaust that budget.
+
+### Preliminary benchmark
+
+Run `npm run build` and `node harness/benchmark-optimizer.mjs`. The harness
+runs each 30-line, 500-rule scenario 30 times after five warm-ups. It reports
+generation and optimisation p50 and p95 in milliseconds, nodes, pruned
+branches, and budget failures. These are in-process measurements. They
+provide no measurement of HTTP throughput or the 200 requests-per-second goal.

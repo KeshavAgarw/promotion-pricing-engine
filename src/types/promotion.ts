@@ -50,9 +50,11 @@ export interface PromotionCandidate {
   readonly exclusivityGroup?: string;
   readonly scope: 'unit' | 'order';
   readonly maxApplicationsPerQuote: 1 | null;
+  readonly customerLimited?: true;
   readonly savingsMinor: number;
   readonly consumedUnitIds: readonly string[];
   readonly rewardUnitIds: readonly string[];
+  readonly requiredReservedUnitIds?: readonly string[];
 }
 
 export type RejectionReason =

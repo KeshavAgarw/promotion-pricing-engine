@@ -11,7 +11,10 @@ import { validatePricingContext, validatePromotionRules } from './validation.js'
 export const MAX_GENERATION_STEPS = 100_000;
 
 type CountStep = () => void;
-type Emit = (savings: number, consumed?: readonly CartUnit[], rewards?: readonly CartUnit[]) => void;
+type Emit = (
+  savings: number, consumed?: readonly CartUnit[], rewards?: readonly CartUnit[],
+  requiredReserved?: readonly CartUnit[],
+) => void;
 
 function* combinations<T>(
   options: readonly T[], count: number, step: CountStep, start = 0,
@@ -47,21 +50,19 @@ function buyXGetY(
   for (const qualifying of combinations(buy, rule.buy.quantity, step)) {
     const qualifyingIds = new Set(qualifying.map((unit) => unit.id));
     const available = rewards.filter((unit) => !qualifyingIds.has(unit.id));
-    const cutoff = available[rule.reward.quantity - 1];
-    if (cutoff === undefined) continue;
+    if (available.length < rule.reward.quantity) continue;
 
     possible = true;
     // When both roles can be swapped, the cheaper unit should be the reward.
     const cheapestSwappableQualifier = qualifying.reduce((price, unit) =>
       rewardMatches.has(unit) ? Math.min(price, unit.unitPriceMinor) : price, Infinity);
-    const cheaper = available.filter((unit) => unit.unitPriceMinor < cutoff.unitPriceMinor);
-    const tied = available.filter((unit) => unit.unitPriceMinor === cutoff.unitPriceMinor);
-    for (const rest of combinations(tied, rule.reward.quantity - cheaper.length, step)) {
-      const free = [...cheaper, ...rest];
+    for (const free of combinations(available, rule.reward.quantity, step)) {
       if (free.some((unit) => buyMatches.has(unit) && unit.unitPriceMinor > cheapestSwappableQualifier)) {
         continue;
       }
-      emit(subtotal(free), [...qualifying, ...free], free);
+      const cutoff = free[free.length - 1].unitPriceMinor;
+      const reserved = available.filter((unit) => unit.unitPriceMinor < cutoff && !free.includes(unit));
+      emit(subtotal(free), [...qualifying, ...free], free, reserved);
     }
   }
   return possible;
@@ -161,7 +162,7 @@ export function generatePromotionCandidates(
     step();
     const previousCount = candidates.size;
     const reason = customerRejection(rule, context) ?? generateForRule(
-      rule, units, cartSubtotal, (savingsMinor, consumed = [], rewards = []) => {
+      rule, units, cartSubtotal, (savingsMinor, consumed = [], rewards = [], requiredReserved = []) => {
         if (savingsMinor <= 0) return;
 
         const consumedUnitIds = consumed.map((unit) => unit.id).sort(compareIds);
@@ -176,9 +177,13 @@ export function generatePromotionCandidates(
           ...(rule.exclusivityGroup === undefined ? {} : { exclusivityGroup: rule.exclusivityGroup }),
           scope: rule.type === 'spendThreshold' ? 'order' : 'unit',
           maxApplicationsPerQuote: rule.type === 'spendThreshold' || rule.eligibility?.oncePer30Days ? 1 : null,
+          ...(rule.eligibility?.oncePer30Days ? { customerLimited: true } : {}),
           savingsMinor,
           consumedUnitIds,
           rewardUnitIds,
+          ...(requiredReserved.length === 0 ? {} : {
+            requiredReservedUnitIds: requiredReserved.map((unit) => unit.id).sort(compareIds),
+          }),
         });
       }, step,
     );
@@ -187,9 +192,32 @@ export function generatePromotionCandidates(
     }
   }
 
+  // A conditional reward needs a disjoint application to reserve each cheaper unit.
+  // This is only a necessary check. The optimiser checks the entire combination.
+  const byUnit = new Map<string, PromotionCandidate[]>();
+  for (const candidate of candidates.values()) {
+    for (const id of candidate.consumedUnitIds) {
+      const matches = byUnit.get(id) ?? [];
+      matches.push(candidate);
+      byUnit.set(id, matches);
+    }
+  }
+  const viable = [...candidates.values()].filter((candidate) =>
+    candidate.requiredReservedUnitIds?.every((id) => byUnit.get(id)?.some((other) => {
+      step();
+      return other.consumedUnitIds.every((unitId) => !candidate.consumedUnitIds.includes(unitId));
+    })) ?? true,
+  );
+  const viableRules = new Set(viable.map(({ ruleId }) => ruleId));
+  const rejectedRules = new Set(rejections.map(({ ruleId }) => ruleId));
+  for (const { id } of rules) {
+    if (!viableRules.has(id) && !rejectedRules.has(id)) {
+      rejections.push({ ruleId: id, reason: 'no_savings' });
+    }
+  }
+
   return {
-    candidates: [...candidates.values()].sort((a, b) =>
-      compareIds(a.ruleId, b.ruleId) || compareIds(a.id, b.id)),
-    rejections,
+    candidates: viable.sort((a, b) => compareIds(a.ruleId, b.ruleId) || compareIds(a.id, b.id)),
+    rejections: rejections.sort((a, b) => compareIds(a.ruleId, b.ruleId)),
   };
 }
