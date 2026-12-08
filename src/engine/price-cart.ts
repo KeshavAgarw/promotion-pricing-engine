@@ -1,6 +1,7 @@
 import type { Cart } from '../types/cart.js';
 import type { PricingContext } from '../types/pricing.js';
 import type { PromotionRule } from '../types/promotion.js';
+import { allocateDiscounts } from './allocation.js';
 import { generatePromotionCandidates } from './candidate-generator.js';
 import { compareIds, expandCart, subtotal } from './cart.js';
 import { optimizePromotions } from './optimizer.js';
@@ -35,6 +36,7 @@ export function priceCart(
     originalSubtotalMinor,
     totalDiscountMinor: optimized.totalSavingsMinor,
     finalTotalMinor,
+    breakdown: allocateDiscounts(cart, optimized.applications),
     applications,
     affectedUnitIds,
     rejections,

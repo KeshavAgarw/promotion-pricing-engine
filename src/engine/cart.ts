@@ -1,11 +1,15 @@
 import type { Cart, CartUnit } from '../types/cart.js';
 import { validateCart } from './validation.js';
 
+export function cartUnitId(lineId: string, index: number): string {
+  return JSON.stringify([lineId, index]);
+}
+
 export function expandCart(cart: Cart): CartUnit[] {
   validateCart(cart);
   const units = cart.lines.flatMap((line) =>
     Array.from({ length: line.quantity }, (_, index) => ({
-      id: JSON.stringify([line.id, index]),
+      id: cartUnitId(line.id, index),
       lineId: line.id,
       productId: line.productId,
       category: line.category,

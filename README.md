@@ -161,8 +161,8 @@ Call `priceCart(cart, rules, context, { maxNodes })` from
 `src/engine/price-cart.ts`. The function returns the original subtotal,
 total discount, final total, selected applications with their applied
 savings and unit IDs, rejected applications, and a deterministic trace.
-An order application lists the whole cart as its affected scope. Its
-savings have no per-line allocation. An empty cart is valid and prices
+An order application lists the whole cart as its affected scope. Phase 4
+adds a separate unit and line allocation breakdown. An empty cart is valid and prices
 at zero. Use `optimizePromotions` directly with expanded units and
 generated candidates to inspect timing and node statistics separately.
 
@@ -288,3 +288,97 @@ The original overlapping-bundle timings measure time to failure. The new
 search proved a 28,669-minor-unit final total in every measured run.
 Timing varies with the runtime. The data measures in-process pricing,
 with HTTP throughput still unmeasured.
+
+
+## Phase 4 discount allocation and refunds
+
+`priceCart` returns a `breakdown` with units in original input line
+order and ascending numeric unit index. Each unit lists original price,
+allocated discounts by application ID and rule ID, total discount, and
+net price. Lines report their product, quantity, original subtotal,
+total discount, and final subtotal. Input line order is part of the
+rounding policy. The same ordered cart and pricing inputs produce the
+same breakdown even when rule order changes.
+
+### Allocation order and rounding
+
+The allocator in `src/engine/allocation.ts` starts with each unit's
+original price and uses the optimiser's **applied savings** for every
+selected application. It shares the optimiser's application comparator
+because the displayed applications are ordered for tie-breaking.
+Unit applications run before order applications. Within each scope,
+applications run by descending nominal savings, descending priority,
+then ascending rule ID and candidate ID.
+
+- Fixed and percentage offers allocate to their selected unit.
+- Buy X Get Y allocates to reward units only. Qualifying units still
+  appear in the application's consumed-unit footprint.
+- A bundle discount is proportional to its component prices. Bundle
+  units are exclusive during the unit stage, so their remaining prices
+  at that point equal their original prices.
+- Each order discount is proportional to all units' remaining prices
+  after unit discounts and any earlier order discount. Zero-price
+  units have zero weight. Customer restrictions affect which
+  applications are selected, and the chosen benefit determines where
+  its savings are allocated.
+
+For each proportional application, multiply the applied discount by
+each eligible unit's remaining price and divide by the sum of eligible
+remaining prices. Use `BigInt` for the products and exact remainders.
+Start by assigning each unit its rounded-down share. Give the leftover
+minor units one at a time to the largest remainders. Equal remainders go
+to later input lines first, then higher numeric unit indexes within the
+line. An application that fully discounts its eligible units simply
+assigns each remaining balance.
+
+The assigned shares add up exactly to each applied discount. Each
+share is capped by the unit's remaining balance. Unit and line
+discounts reconcile to the quote discount, and unit and line net totals
+reconcile to the optimiser's final total. A mismatch between applied
+savings and allocation capacity fails explicitly. The allocation
+changes neither the winning applications nor the price.
+
+### Refund policy
+
+`calculateRefund` in `src/engine/refund.ts` takes the original trusted
+pricing breakdown, a request, and previously refunded unit IDs. Request
+forms are `{ type: 'units', unitIds }` for one or more explicit units,
+`{ type: 'lineQuantity', lineId, quantity }` for part of a line,
+`{ type: 'line', lineId }` for the rest of a line, and
+`{ type: 'order' }` for the rest of the order.
+
+Quantity requests take the earliest unrefunded units by numeric index,
+even when their net prices differ. The result lists newly refundable
+unit IDs in original quote order and sums their original net prices.
+Explicit requests reject already refunded units and repeated IDs.
+Unknown units or lines, invalid quantities, and quantities above the
+remaining count are errors. A full-order request on an originally
+empty cart refunds zero. Returning a zero-priced unit still returns
+its ID so the caller can record it as refunded.
+
+For three $10 lines with a $10 order discount, the rounded-down shares
+are 333 minor units each. The last line receives the spare minor unit,
+so the allocations are 333, 333, and 334. The net line prices are 667,
+667, and 666. Returning the last line refunds **666 minor units**.
+
+The refund uses the original quote throughout. It does not reprice
+the cart or claw back promotions. Persistent history and protection
+against concurrent refunds are outside this pure function. Callers
+must supply the original breakdown and complete refund history.
+
+### Phase 4 benchmark
+
+The original fixtures ran before and after allocation with the same 30
+measured samples, five warm-ups, and 100,000-node limit. The table
+shows complete `priceCart` latency in milliseconds.
+
+| Scenario | Before p50 / p95 | After p50 / p95 | Search nodes | Budget failures before / after |
+|---|---:|---:|---:|---:|
+| Sparse items | 0.756 / 1.623 | 0.701 / 1.062 | 21 | 0 / 0 |
+| Dense stackable items | 1.470 / 2.110 | 1.594 / 2.248 | 301 | 0 / 0 |
+| Overlapping bundles | 23.351 / 26.062 | 21.072 / 41.329 | 13,461 | 0 / 0 |
+
+Every run proved the same final price for its fixture. Dense-item
+median latency rose by 0.124 ms. The bundle p95 rose by 15.267 ms while
+its median fell by 2.279 ms. These sample-to-sample comparisons include
+runtime variation and cannot isolate allocation cost.

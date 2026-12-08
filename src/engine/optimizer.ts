@@ -38,6 +38,12 @@ function compareIdentity(a: PromotionCandidate, b: PromotionCandidate): number {
   return compareIds(a.ruleId, b.ruleId) || compareIds(a.id, b.id);
 }
 
+/** Apply unit discounts before order discounts, then highest nominal savings first. */
+export function compareApplicationOrder(a: PromotionCandidate, b: PromotionCandidate): number {
+  return Number(a.scope === 'order') - Number(b.scope === 'order')
+    || b.savingsMinor - a.savingsMinor || b.priority - a.priority || compareIdentity(a, b);
+}
+
 function comparePriority(a: AppliedPromotion, b: AppliedPromotion): number {
   return b.candidate.priority - a.candidate.priority || compareIdentity(a.candidate, b.candidate);
 }
@@ -133,10 +139,7 @@ export function optimizePromotions(
   const start = performance.now();
   const cartSubtotal = subtotal(units);
   const prices = new Map(units.map((unit) => [unit.id, unit.unitPriceMinor]));
-  // Unit applications precede order applications so order savings use the remaining total.
-  const candidates = [...input].sort((a, b) =>
-    Number(a.scope === 'order') - Number(b.scope === 'order')
-      || b.savingsMinor - a.savingsMinor || b.priority - a.priority || compareIdentity(a, b));
+  const candidates = [...input].sort(compareApplicationOrder);
   const suffix = new Array<number>(candidates.length + 1).fill(0);
   for (let index = candidates.length - 1; index >= 0; index--) {
     suffix[index] = suffix[index + 1]
