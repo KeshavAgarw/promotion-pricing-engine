@@ -235,3 +235,56 @@ runs each 30-line, 500-rule scenario 30 times after five warm-ups. It reports
 generation and optimisation p50 and p95 in milliseconds, nodes, pruned
 branches, and budget failures. These are in-process measurements. They
 provide no measurement of HTTP throughput or the 200 requests-per-second goal.
+
+
+### Phase 3.1 two-unit upper bound
+
+The overlapping-bundle benchmark generates 90 distinct two-unit candidates
+for 30 units. At most 15 bundles fit, but the original bound counted all
+remaining nominal savings before capping at the remaining subtotal. The
+90 candidates total 72,690 nominal minor units against a 40,875-minor-unit
+cart. A diagnostic replay exhausted the original node budget even when
+seeded with the known optimum, so improving the initial feasible solution
+alone would leave the proof bottleneck.
+
+When every candidate is an exclusive two-unit bundle or Buy X Get Y
+application, the optimiser precomputes the unit indices for each pair.
+At each node it skips pairs touching a reserved unit and finds the largest
+remaining pair savings incident on each free unit. The sum of these
+per-unit maxima divided by two, rounded down, bounds additional savings.
+Every feasible future pair contributes half its savings to each of two
+distinct endpoints, and no endpoint can be used twice. Ignoring rule,
+group and conditional reward restrictions in this bound can only make it
+optimistic. Whole halves and odd remainders are summed separately to
+keep the arithmetic safe. Pruning still requires a bound strictly below
+the incumbent. The suffix bound remains available for all carts, including
+ones with stackable unit or order discounts and larger bundles.
+
+The pair estimate scans the remaining pairs and cart units per evaluated
+node and adds O(n + u) working space for indexed pairs and reusable unit
+arrays, where u is the number of cart units. The search remains exponential
+in the worst case. Candidate generation, sorting, tie-breaking, and both
+budgets are unchanged. The search retains all candidates and uses the
+same feasibility checks for repeats, groups, customer limits and
+conditional rewards. Independent-component decomposition would require
+proving that these constraints do not couple components. The current
+search keeps them together.
+
+The before and after runs use the same fixtures and 100,000-node budget,
+with 30 measurements after five warm-ups. End-to-end timings are a separate
+pass calling `priceCart` directly. Times are in milliseconds. Nodes and
+pruned branches were identical across runs of each fixture and version.
+
+| Scenario | Version | Candidates | Nodes | Pruned | Generation p50 / p95 | Optimisation p50 / p95 | Pricing p50 / p95 | Budget failures (search / pricing) | Optimum proven |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---|
+| sparse item discounts | Before | 10 | 21 | 10 | 0.645 / 1.235 | 0.045 / 0.258 | 0.663 / 0.936 | 0 / 0 | Yes |
+| sparse item discounts | After | 10 | 21 | 10 | 0.590 / 0.981 | 0.046 / 0.176 | 0.708 / 1.837 | 0 / 0 | Yes |
+| dense stackable item discounts | Before | 150 | 301 | 150 | 0.679 / 1.283 | 0.220 / 0.534 | 1.067 / 2.270 | 0 / 0 | Yes |
+| dense stackable item discounts | After | 150 | 301 | 150 | 0.681 / 1.593 | 0.225 / 0.597 | 0.991 / 2.594 | 0 / 0 | Yes |
+| overlapping bundles | Before | 90 | 100,000 | 93,736 | 0.899 / 1.633 | 9.465 / 14.204 | 9.727 / 12.787 | 30 / 30 | No |
+| overlapping bundles | After | 90 | 13,461 | 10,910 | 1.056 / 2.228 | 19.703 / 23.948 | 23.976 / 45.745 | 0 / 0 | Yes |
+
+The original overlapping-bundle timings measure time to failure. The new
+search proved a 28,669-minor-unit final total in every measured run.
+Timing varies with the runtime. The data measures in-process pricing,
+with HTTP throughput still unmeasured.

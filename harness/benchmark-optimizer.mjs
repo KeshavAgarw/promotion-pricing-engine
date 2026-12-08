@@ -1,5 +1,6 @@
 import { generatePromotionCandidates } from '../dist/engine/candidate-generator.js';
 import { expandCart } from '../dist/engine/cart.js';
+import { priceCart } from '../dist/engine/price-cart.js';
 import { optimizePromotions, SearchBudgetExceededError } from '../dist/engine/optimizer.js';
 
 const lineCount = 30;
@@ -46,6 +47,9 @@ function benchmark(name, relevantRules, rules) {
   const optimisationMs = [];
   const searchNodes = [];
   const branchesPruned = [];
+  const pricingMs = [];
+  let pricingBudgetFailures = 0;
+  let finalTotalMinor = null;
   let candidateCount;
   let budgetFailures = 0;
 
@@ -71,6 +75,18 @@ function benchmark(name, relevantRules, rules) {
     if (!diagnostics.optimumProven) budgetFailures++;
   }
 
+  // Time the actual pricing entry point in a separate pass.
+  for (let iteration = -warmups; iteration < samples; iteration++) {
+    const started = performance.now();
+    try {
+      finalTotalMinor = priceCart(cart, rules, context, { maxNodes }).finalTotalMinor;
+    } catch (error) {
+      if (!(error instanceof SearchBudgetExceededError)) throw error;
+      if (iteration >= 0) pricingBudgetFailures++;
+    }
+    if (iteration >= 0) pricingMs.push(performance.now() - started);
+  }
+
   const metrics = (measurements) => ({
     p50: Number(percentile(measurements, 0.5).toFixed(3)),
     p95: Number(percentile(measurements, 0.95).toFixed(3)),
@@ -78,7 +94,8 @@ function benchmark(name, relevantRules, rules) {
   return {
     name, relevantRules, candidateCount, generationMs: metrics(generationMs),
     optimisationMs: metrics(optimisationMs), searchNodes: metrics(searchNodes),
-    branchesPruned: metrics(branchesPruned), budgetFailures,
+    branchesPruned: metrics(branchesPruned), pricingMs: metrics(pricingMs),
+    finalTotalMinor, budgetFailures, pricingBudgetFailures, optimumProven: budgetFailures === 0 && pricingBudgetFailures === 0,
   };
 }
 

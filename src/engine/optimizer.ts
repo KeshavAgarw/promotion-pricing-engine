@@ -75,6 +75,48 @@ function conflict(
   })) return 'unit_conflict';
 }
 
+/**
+ * In a search made entirely of exclusive two-unit applications, each remaining
+ * unit can contribute to at most one selected pair. Charge each selected pair
+ * half its nominal savings at each endpoint and bound each endpoint separately.
+ */
+function buildPairSavingsBound(
+  units: readonly CartUnit[], candidates: readonly PromotionCandidate[], used: ReadonlyMap<string, UnitUse>,
+) {
+  if (candidates.length === 0 || !candidates.every((candidate) =>
+    (candidate.ruleType === 'bundle' || candidate.ruleType === 'buyXGetY')
+    && candidate.scope === 'unit' && candidate.consumedUnitIds.length === 2)) return;
+
+  const indices = new Map(units.map(({ id }, index) => [id, index]));
+  const pairs = candidates.map(({ consumedUnitIds: [first, second], savingsMinor }) => ({
+    a: indices.get(first)!, b: indices.get(second)!, savingsMinor,
+  }));
+  const maxima = new Float64Array(units.length);
+  const occupied = new Uint8Array(units.length);
+  return (start: number, remainingSubtotal: number): number => {
+    maxima.fill(0);
+    for (let index = 0; index < units.length; index++) {
+      occupied[index] = Number(used.has(units[index].id));
+    }
+    for (let index = start; index < pairs.length; index++) {
+      const { a, b, savingsMinor } = pairs[index];
+      if (occupied[a] || occupied[b]) continue;
+      maxima[a] = Math.max(maxima[a], savingsMinor);
+      maxima[b] = Math.max(maxima[b], savingsMinor);
+    }
+
+    // Sum whole halves and odd remainders separately. Summing the full
+    // endpoint maxima could exceed Number.MAX_SAFE_INTEGER before division.
+    let whole = 0;
+    let odd = 0;
+    for (const max of maxima) {
+      whole += Math.min(remainingSubtotal - whole, Math.floor(max / 2));
+      odd += max % 2;
+    }
+    return whole + Math.min(remainingSubtotal - whole, Math.floor(odd / 2));
+  };
+}
+
 interface SearchFrame {
   readonly index: number;
   entered: boolean;
@@ -104,6 +146,7 @@ export function optimizePromotions(
   const groups = new Map<string, string>();
   const activeRules = new Map<string, number>();
   const used = new Map<string, UnitUse>();
+  const pairSavingsBound = buildPairSavingsBound(units, candidates, used);
   const selected: AppliedPromotion[] = [];
   let nonStackableRule: string | undefined;
   let saved = 0;
@@ -182,8 +225,11 @@ export function optimizePromotions(
     }
     if (nodesExplored === maxNodes) throw new SearchBudgetExceededError(diagnostics(false));
     nodesExplored++;
-    const bound = saved + Math.min(cartSubtotal - saved, suffix[frame.index]);
-    if (bound < bestSavings) {
+    const remainingSubtotal = cartSubtotal - saved;
+    const remainingTarget = bestSavings - saved;
+    if (Math.min(remainingSubtotal, suffix[frame.index]) < remainingTarget
+      || (remainingTarget > 0 && pairSavingsBound
+        && pairSavingsBound(frame.index, remainingSubtotal) < remainingTarget)) {
       branchesPruned++;
       stack.pop();
     } else if (frame.index === candidates.length) {

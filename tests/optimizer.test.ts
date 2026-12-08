@@ -275,31 +275,79 @@ describe('independent optimiser checks', () => {
     expect(reference.remaining).toBeLessThan(evaluate(units, greedy)!.remaining);
   });
 
-  it('matches exhaustive subset search on 500 reproducible random carts and candidate sets', () => {
+  it('proves the optimum of overlapping pairs within a tight search budget', () => {
+    const ring = Array.from({ length: 12 }, (_, index) => ({
+      id: String(index), lineId: String(index), productId: String(index), category: 'all', unitPriceMinor: 100,
+    }));
+    const offers = ring.flatMap((unit, index) => [1, 2].map((distance) =>
+      p(`pair-${index}-${distance}`, distance === 1 ? 81 : 79,
+        [unit.id, ring[(index + distance) % ring.length].id])));
+    const result = optimizePromotions(ring, offers, { maxNodes: 200 });
+    expect(result.totalSavingsMinor).toBe(6 * 81);
+    expect(result.diagnostics).toMatchObject({ optimumProven: true });
+    expect(result.diagnostics.branchesPruned).toBeGreaterThan(0);
+  });
+
+  it('retains equal pair bounds for priority ties and handles unsafe endpoint sums', () => {
+    const max = Number.MAX_SAFE_INTEGER;
+    const pool = units.slice(0, 3).map((unit, index) => ({
+      ...unit, unitPriceMinor: index === 0 ? max - 2 : 1,
+    }));
+    const offers = [
+      p('first', max - 1, ['a', 'b']),
+      p('preferred', max - 1, ['a', 'c'], { priority: 8 }),
+      p('small', 1, ['b', 'c']),
+    ];
+    const result = optimizePromotions(pool, offers);
+    expect(result.totalSavingsMinor).toBe(max - 1);
+    expect(result.applications.map(({ candidate }) => candidate.id)).toEqual(['preferred']);
+    expect(result.rejections).toContainEqual(expect.objectContaining({
+      candidate: offers[0], reason: 'tie_break',
+    }));
+  });
+
+  it('visits an equal-price pair combination whose priority wins after the incumbent', () => {
+    const offers = [
+      p('first-heavy', 90, ['a', 'b']), p('first-light', 40, ['c', 'd']),
+      p('priority', 70, ['a', 'c'], { priority: 2 }), p('second-light', 60, ['b', 'd']),
+    ];
+    const result = optimizePromotions(units, offers);
+    expect(result.totalSavingsMinor).toBe(130);
+    expect(result.applications.map(({ candidate }) => candidate.id)).toEqual(['priority', 'second-light']);
+    expect(result.rejections.map(({ reason }) => reason)).toEqual(['tie_break', 'tie_break']);
+  });
+
+  it('matches exhaustive subset search on 2,100 reproducible random carts and candidate sets', () => {
     let seed = 0x7265f00d;
     const random = (limit: number) => {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
       return Math.floor(seed / 2 ** 32 * limit);
     };
-    for (let run = 0; run < 500; run++) {
+    for (let run = 0; run < 2_100; run++) {
       const pool = units.slice(0, 2 + random(5)).map((unit) => ({ ...unit, unitPriceMinor: 30 + random(71) }));
       const offers: PromotionCandidate[] = [];
+      // Exercise both the specialised pair bound and the general mixed search.
+      const onlyPairs = run % 4 === 0;
       for (let i = 0, count = 1 + random(9); i < count; i++) {
         const id = String(i);
         const unit = pool[random(pool.length)];
-        const type = random(4);
+        const type = onlyPairs ? 1 : random(4);
         const repeat = random(4) === 0;
         const flags = { priority: random(5) - 2,
           stackable: repeat || random(4) !== 0,
-          ...(repeat ? { ruleId: 'repeat', maxApplicationsPerQuote: 1 as const } : {}),
+          ...(repeat ? { ruleId: 'repeat', maxApplicationsPerQuote: 1 as const, customerLimited: true as const } : {}),
           ...(!repeat && random(3) === 0 ? group : {}) };
         if (type === 0) offers.push(order(id, 1 + random(200), flags));
         else if (type === 1) {
           const next = pool[(pool.indexOf(unit) + 1) % pool.length];
           const blocker = pool[(pool.indexOf(unit) + 2) % pool.length];
-          offers.push(p(id, 1 + random(unit.unitPriceMinor + next.unitPriceMinor), [unit.id, next.id], {
+          const conditionalReward = pool.length > 2 && random(3) === 0;
+          const savingsLimit = conditionalReward ? next.unitPriceMinor : unit.unitPriceMinor + next.unitPriceMinor;
+          offers.push(p(id, 1 + random(savingsLimit), [unit.id, next.id], {
             ...flags,
-            ...(pool.length > 2 && random(3) === 0 ? { requiredReservedUnitIds: [blocker.id] } : {}),
+            ...(conditionalReward ? {
+              ruleType: 'buyXGetY', rewardUnitIds: [next.id], requiredReservedUnitIds: [blocker.id],
+            } : {}),
           }));
         } else offers.push(single(id, 1 + random(unit.unitPriceMinor), unit.id, flags));
       }
