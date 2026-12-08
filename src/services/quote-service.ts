@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { quotes } from '../db/schema.js';
 import { priceCart } from '../engine/price-cart.js';
@@ -10,6 +10,7 @@ import type { CustomerContext, PricingContext } from '../types/pricing.js';
 import type { CustomerService } from './customer-service.js';
 import type { RuleService } from './rule-service.js';
 import { compileSnapshot, type RuleSnapshot } from './rule-snapshot.js';
+import { observePricingStage, profileAsync, profileStart, recordSpan } from './quote-profile.js';
 import { ServiceError } from './service-error.js';
 
 export const PRICING_ALGORITHM_VERSION = '1';
@@ -30,6 +31,7 @@ export class QuoteService {
   ) {}
 
   async create(input: unknown, customerId?: string, observeLookupMs?: (duration: number) => void) {
+    const validationStarted = profileStart();
     try {
       validateCart(input);
     } catch (error) {
@@ -39,14 +41,18 @@ export class QuoteService {
       throw error;
     }
     const cart = structuredClone(input);
-    const snapshot = await this.rules.capture(observeLookupMs);
+    recordSpan('cart_validation', validationStarted);
+    const snapshot = await this.rules.capture((ms) => {
+      observeLookupMs?.(ms);
+      observePricingStage()?.('active_lookup', ms);
+    });
     const timestamp = this.now();
     const pricedAt = timestamp.toISOString();
     let customer;
     if (customerId !== undefined) {
       customer = this.options.customerContext
         ? await this.options.customerContext(customerId, pricedAt)
-        : await this.customers.snapshot(customerId, timestamp, snapshot.rules);
+        : await profileAsync('customer_history', () => this.customers.snapshot(customerId, timestamp, snapshot.rules));
     }
     if (customer && customer.customerId.toLowerCase() !== customerId?.toLowerCase()) {
       throw new Error('Customer context identity mismatch');
@@ -64,10 +70,19 @@ export class QuoteService {
     db: Pick<Database, 'insert'>, cart: Cart, context: PricingContext,
     versionId: string, result: (typeof quotes.$inferSelect)['result'],
   ) {
-    const [quote] = await db.insert(quotes).values({
-      id: randomUUID(), versionId, cart, context, result, algorithmVersion: PRICING_ALGORITHM_VERSION,
-    }).returning();
-    return quote;
+    const id = randomUUID();
+    const started = profileStart();
+    const encoded = {
+      cart: sql`cast(${JSON.stringify(cart)} as jsonb)`,
+      context: sql`cast(${JSON.stringify(context)} as jsonb)`,
+      result: sql`cast(${JSON.stringify(result)} as jsonb)`,
+    };
+    recordSpan('quote_serialization', started);
+    const [{ createdAt }] = await profileAsync('quote_insert', () => db.insert(quotes).values({
+      id, versionId, ...encoded, algorithmVersion: PRICING_ALGORITHM_VERSION,
+    }).returning({ createdAt: quotes.createdAt }));
+    // Only the database-generated timestamp needs to make the return trip.
+    return { id, versionId, cart, context, result, algorithmVersion: PRICING_ALGORITHM_VERSION, createdAt };
   }
 
   async get(id: string, db: Pick<Database, 'select'> = this.db) {
@@ -90,7 +105,9 @@ export class QuoteService {
   }
 
   price(cart: Cart, context: PricingContext, snapshot: RuleSnapshot) {
+    const started = profileStart();
     const { rules, skippedRejections } = snapshot.forCart(cart, context);
-    return priceCart(cart, rules, context, { maxNodes: this.options.maxNodes, skippedRejections });
+    recordSpan('rule_index', started);
+    return priceCart(cart, rules, context, { maxNodes: this.options.maxNodes, skippedRejections, observeStage: observePricingStage() });
   }
 }

@@ -3,6 +3,7 @@ import { eq, sql } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { activeVersion, ruleVersions } from '../db/schema.js';
 import { compileSnapshot, type RuleSnapshot } from './rule-snapshot.js';
+import { profileAsync } from './quote-profile.js';
 import { ServiceError } from './service-error.js';
 
 type RuleVersion = typeof ruleVersions.$inferSelect;
@@ -80,7 +81,7 @@ export class RuleService {
     const { versionId } = await this.readPointer();
     observeLookupMs?.(performance.now() - started);
     if (!versionId) throw this.noActive();
-    return this.loadSnapshot(versionId);
+    return profileAsync('compiled_snapshot', () => this.loadSnapshot(versionId));
   }
 
   private noActive() {

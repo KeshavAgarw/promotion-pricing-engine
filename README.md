@@ -792,3 +792,185 @@ budget failures. Complete pricing p50/p95 in milliseconds follows.
 - Sparse item discounts ran at 0.784 / 1.945 ms.
 - Dense stackable item discounts ran at 1.777 / 2.434 ms.
 - Overlapping bundles ran at 20.096 / 64.335 ms.
+
+## Phase 8A profiling and quote throughput
+
+### Method
+
+The same k6 fixture uses 30 cart lines, 500 active rules, the Nginx
+endpoint, and both backend replicas. Its constant-arrival-rate
+executor opens requests independently of earlier completions.
+The harness records validated successes, attempted failures,
+search-budget failures, and iterations k6 could not start.
+Success rate divides validated successes by the measurement window.
+The 12-second comparison stages use a five-second warm-up. A separate
+200-rps run uses a 12-second warm-up and a 60-second measured window.
+VUs may grow to twice the offered rate, with a minimum maximum of 50.
+Actual timings vary between short stages and the sustained window.
+
+Set `QUOTE_PROFILE_EVERY=8` to sample every eighth quote on each
+replica. Sampled responses include `X-Quote-Profile` with millisecond
+spans. The pool span sums the checkouts made by the request. The active
+lookup and insert spans include their own pool checkout time, so these
+percentiles overlap. The insertion span also includes driver work and
+database commit acknowledgement. Event-loop p95 is a rolling process
+sample, and response serialization excludes transmission. The regular
+response and historical trace omit profiling data.
+
+The workspace had a quota of two CPU cores and an 8-GiB memory limit.
+The shared PostgreSQL 17 instance used 128 MiB of shared buffers,
+100 maximum connections, synchronous commit and fsync enabled, and a
+pool maximum of ten per backend. `pg_stat_statements` was unavailable.
+The sampler used `pg_stat_activity`, database-counter deltas, and the
+shared cgroup's CPU and memory readings. The load generator and
+deployment shared the workspace. A separate loopback control sent the
+same large JSON response from a static server with the pricing workload
+idle. It serves solely as a generator and transfer control.
+
+### Reproduction
+
+```sh
+QUOTE_PROFILE_EVERY=8 docker compose up --build --wait
+WARMUP_SECONDS=5 STAGE_SECONDS=12 k6 run --quiet harness/phase7-load.js
+RATES=200 WARMUP_SECONDS=12 STAGE_SECONDS=60 k6 run --quiet harness/phase7-load.js
+RATES=25 CUSTOMER_HISTORY=1 k6 run --quiet harness/phase7-load.js
+node harness/profile-postgres.mjs 75
+node harness/generator-control.mjs
+```
+
+Run the PostgreSQL sampler alongside the load test, using the same
+`DATABASE_URL`. The control needs a previously stored 30-line quote
+and a `k6` binary on PATH or at `K6_BIN`. Reproduce the deployment
+and redemption checks with the Phase 7 Compose harness.
+
+### Baseline and bottleneck
+
+| Sampled stage, milliseconds p95 | 25 offered rps | 200 offered rps |
+|---|---:|---:|
+| HTTP input parsing and schema validation | 1.330 | 1.436 |
+| Cart validation and copying | 0.352 | 0.199 |
+| Pool acquisition, summed | 0.353 | 2,535.217 |
+| Active pointer lookup | 3.280 | 1,456.748 |
+| Compiled snapshot retrieval | 0.006 | 0.008 |
+| Rule index and rejection preparation | 0.184 | 0.192 |
+| Candidate generation | 0.577 | 2.909 |
+| Exact optimisation | 0.766 | 1.815 |
+| Discount allocation | 0.255 | 0.819 |
+| Quote JSON encoding | 0.958 | 11.451 |
+| Quote insert, including pool checkout | 21.459 | 1,689.803 |
+| HTTP response serialization | 1.433 | 8.645 |
+| Event-loop delay, rolling p95 | 14.189 | 203.306 |
+
+The anonymous baseline has no customer-history query. A separate
+25-rps identified-customer run measured **9.645 ms p95** for customer
+history. The baseline produced 37 timing samples at 25 rps and 150 at
+200 rps. The two quote database calls queue under load, and the
+pricing algorithm occupies a much smaller measured slice. PostgreSQL
+samples during the narrowed-return experiment included insert
+execution, WAL sync and WAL write waits, with no sampled deadlocks
+or database-counter rollbacks. That 38-second sample window averaged
+1.16 CPU cores across warm-up, low, and high stages and peaked at
+about 3.1 GiB in the shared cgroup. It does not isolate the CPU cost
+of PostgreSQL and JavaScript.
+
+The standalone generator control delivered 2,393 successful responses
+in 12 seconds with zero dropped iterations. Its 127,459-byte response
+had a 9.289 ms p95. This confirms that the generator can issue roughly
+200 requests per second with large responses when quote computation
+and persistence are absent.
+
+### Focused experiments
+
+The production quote insert now returns only its database-generated
+timestamp. The application already has the UUID, version, cart, context
+and exact result it inserted, so re-reading and decoding the JSONB
+columns was redundant. The insert still completes before a successful
+response. This applies to ordinary and replacement quotes. The
+version lookup, optimiser, allocation, replay and purchase transaction
+semantics are unchanged. A PostgreSQL regression test compares the
+entire returned quote with the stored quote and its replay.
+
+| Comparable 200-rps stage | Successful rps | Success latency p50 / p95 / p99 (ms) | Dropped | Attempt failures / budget failures |
+|---|---:|---:|---:|---:|
+| Profiled baseline | 99.667 | 2289.021 / 6688.986 / 7994.777 | 1064 | 0 / 0 |
+| Narrow insert return | 127.917 | 1576.998 / 4493.092 / 5606.890 | 869 | 0 / 0 |
+| Narrow return plus reuse of encoded response JSON | 101.917 | 2627.469 / 4908.722 / 7911.790 | 1058 | 0 / 0 |
+| Narrow return plus PostgreSQL LZ4 | 138.250 | 926.022 / 4603.850 / 5945.592 | 732 | 0 / 0 |
+
+Reusing the encoded response reduced measured response serialization
+p95 from 6.790 to 0.328 ms under load. It did not improve end-to-end
+results in the comparison, so the special response serializer was
+removed.
+
+
+PostgreSQL insert observations included WAL and write waits with the
+default PGLZ compression. The LZ4 experiment reduced sampled insert p95
+from 2,009.955 to 1,379.412 ms and raised successful throughput, while
+overall p95 was slightly higher than the narrow-return-only sample.
+The migration selects LZ4 for newly written large quote results where
+PostgreSQL supports it. Existing rows are left untouched. Unsupported
+builds retain their existing compression. Quote data and synchronous
+commit semantics are unchanged.
+
+For Cloud verification, compiled application files and the migration
+directory were mounted read-only into the existing Node runtime image.
+Both Compose replicas served the same compiled code and applied the
+migration under the existing startup lock.
+
+
+### Final load tests
+
+All rates use the same fixture. Latencies are in milliseconds for
+validated successful quotes.
+
+| Offered rps | Successful rps | Successful | Dropped | Backend1 / backend2 | p50 / p95 / p99 | Failures / budget failures |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 25 | 25.000 | 300 | 0 | 149 / 151 | 13.614 / 57.831 / 139.212 | 0 / 0 |
+| 50 | 50.083 | 601 | 0 | 300 / 301 | 11.527 / 36.455 / 73.255 | 0 / 0 |
+| 100 | 100.083 | 1,201 | 0 | 600 / 601 | 12.563 / 71.373 / 106.194 | 0 / 0 |
+| 200 | 144.667 | 1,736 | 665 | 867 / 869 | 1281.350 / 2628.945 / 2884.835 | 0 / 0 |
+| 200, sustained 60 s | 136.583 | 8,195 | 3,798 | 4,094 / 4,101 | 1699.236 / 5621.819 / 5834.703 | 0 / 0 |
+
+In the sustained window, checkout p95 was **5,329.461 ms** across
+a request's checkouts, active lookup p95 **2,863.334 ms**, insert p95
+**2,905.917 ms**, and rolling event-loop p95 **163.054 ms**.
+The sampled p95s overlap. Candidate generation, exact optimisation,
+and allocation remained at or below **1.533 ms p95 each**.
+Per-replica pool samples reached 10 active connections and 383
+queued waiters. An identified-customer high-load pass measured
+**922.012 ms p95** for history retrieval, which includes its
+pool checkout and read-only database transaction.
+
+The sustained sampler averaged **1.946 CPU cores** against the
+two-core quota and peaked at about **3.75 GiB** of shared cgroup
+memory. It observed 44 insert samples waiting on WAL sync, 134
+on WAL writes, and 175 executing. Database-counter rollbacks and
+deadlocks were zero in that sample window. Both `synchronous_commit`
+and `fsync` remained enabled.
+
+The sustained throughput and p95 targets were both missed. The
+generator reached its 400-VU cap while requests queued. The next
+measurement should put k6 on another host and repeat the same
+durable database workload with per-process CPU and PostgreSQL
+statement and WAL statistics. That would separate generator and
+application CPU contention from database write cost before changing
+pool capacity or trying another persistence design.
+
+
+### Regression checks
+
+All 109 tests passed with real PostgreSQL, including exhaustive
+optimiser comparisons, allocation and refund invariants, the new
+profiled persisted-response check, and historical replay. The Compose
+harness replayed 200 quotes, verified publication and recovery across
+replicas, and again reconciled one redemption and 199 replacement
+quotes in each of three 200-attempt rounds. Both replicas and
+PostgreSQL restarted without losing the verified records.
+
+The unchanged in-process fixtures all proved optimality with zero
+budget failures. The overlapping-bundle fixture used 13,461 nodes
+and measured 21.454 /
+64.360 ms p50 / p95. The existing
+serial loopback HTTP fixture measured 11.236 /
+30.130 ms p50 / p95 and persisted all measured
+and warm-up quotes.

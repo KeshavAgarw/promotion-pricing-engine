@@ -9,12 +9,23 @@ import { optimizePromotions } from './optimizer.js';
 /** Pure pricing result. Call optimizePromotions directly for search diagnostics. */
 export function priceCart(
   cart: Cart, rules: readonly PromotionRule[], context: PricingContext,
-  options?: { maxNodes?: number; skippedRejections?: readonly RuleRejection[] },
+  options?: {
+    maxNodes?: number;
+    skippedRejections?: readonly RuleRejection[];
+    observeStage?: (name: string, duration: number) => void;
+  },
 ) {
+  let started = options?.observeStage ? performance.now() : 0;
   const generated = generatePromotionCandidates(cart, rules, context, options?.skippedRejections);
+  options?.observeStage?.('candidates', performance.now() - started);
   const units = expandCart(cart);
   const originalSubtotalMinor = subtotal(units);
+  started = options?.observeStage ? performance.now() : 0;
   const optimized = optimizePromotions(units, generated.candidates, options);
+  options?.observeStage?.('optimization', performance.now() - started);
+  started = options?.observeStage ? performance.now() : 0;
+  const breakdown = allocateDiscounts(cart, optimized.applications);
+  options?.observeStage?.('allocation', performance.now() - started);
   const finalTotalMinor = originalSubtotalMinor - optimized.totalSavingsMinor;
   const allUnitIds = units.map(({ id }) => id);
   const applications = optimized.applications.map(({ candidate, appliedSavingsMinor }) => ({
@@ -37,7 +48,7 @@ export function priceCart(
     originalSubtotalMinor,
     totalDiscountMinor: optimized.totalSavingsMinor,
     finalTotalMinor,
-    breakdown: allocateDiscounts(cart, optimized.applications),
+    breakdown,
     applications,
     affectedUnitIds,
     rejections,

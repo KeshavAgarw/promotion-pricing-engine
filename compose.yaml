@@ -13,6 +13,7 @@ x-backend: &backend
 
 x-backend-env: &backend-env
   PORT: "3000"
+  QUOTE_PROFILE_EVERY: "${QUOTE_PROFILE_EVERY:-0}"
   DATABASE_URL: postgresql://${POSTGRES_USER:-pricing}:${POSTGRES_PASSWORD:-pricing}@db:5432/${POSTGRES_DB:-pricing}
 
 services:

@@ -155,6 +155,25 @@ describe.skipIf(!testUrl)('pricing API with PostgreSQL', () => {
     expect((await publish(third.id)).id).toBe(third.id);
   });
 
+  it('returns the complete persisted quote while sampling request timings', async () => {
+    const version = await createVersion([fixed(175)]);
+    await publish(version.id);
+    const instrumented = buildApp({}, { db: database.db, profileEvery: 1 });
+    try {
+      const created = await instrumented.inject({ method: 'POST', url: '/quotes', payload: { cart } });
+      expect(created.statusCode, created.body).toBe(201);
+      const { id } = created.json<{ id: string }>();
+      const saved = await instrumented.inject(`/quotes/${id}`);
+      expect(saved.json()).toEqual(created.json());
+      expect((await instrumented.inject(`/quotes/${id}/replay`)).json()).toMatchObject({ matches: true });
+      expect(created.headers['x-quote-profile']).toEqual(expect.stringContaining('quote_serialization='));
+      expect(created.headers['x-quote-profile']).toEqual(expect.stringContaining('response_serialization='));
+      expect(saved.headers['x-quote-profile']).toBeUndefined();
+    } finally {
+      await instrumented.close();
+    }
+  });
+
   it('checks the authoritative pointer on both warm replicas and fails closed when it cannot be read', async () => {
     const first = await createVersion([fixed(100)]);
     const second = await createVersion([fixed(250)]);

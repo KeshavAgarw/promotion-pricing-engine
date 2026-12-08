@@ -8,6 +8,7 @@ import { CustomerService } from './services/customer-service.js';
 import { PurchaseService } from './services/purchase-service.js';
 import { pricingRoutes } from './routes/pricing.js';
 import { QuoteService, type QuoteServiceOptions } from './services/quote-service.js';
+import { registerQuoteProfiling } from './services/quote-profile.js';
 import { RuleService } from './services/rule-service.js';
 import { ServiceError } from './services/service-error.js';
 
@@ -18,6 +19,7 @@ export function buildApp(
     quoteOptions?: QuoteServiceOptions;
     observeCustomerLockMs?: (duration: number) => void;
     instanceId?: string;
+    profileEvery?: number;
     poolStats?: () => { active: number; waiting: number; limit: number };
   },
 ) {
@@ -49,6 +51,7 @@ export function buildApp(
       }
     });
   }
+  if (dependencies?.profileEvery) registerQuoteProfiling(app, dependencies.profileEvery);
   app.register(healthRoutes);
   if (dependencies) {
     const rules = new RuleService(dependencies.db);

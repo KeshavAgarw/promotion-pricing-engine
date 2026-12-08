@@ -19,6 +19,7 @@ try {
   const server = buildApp({ logger: true }, {
     db,
     instanceId: process.env.INSTANCE_ID ?? 'local',
+    profileEvery: Number(process.env.QUOTE_PROFILE_EVERY ?? 0),
     poolStats: () => ({
       active: pool.totalCount - pool.idleCount,
       waiting: pool.waitingCount,
