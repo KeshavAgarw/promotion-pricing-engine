@@ -1,5 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 import type { QuoteService } from '../services/quote-service.js';
+import { UUID_PATTERN } from '../services/customer-service.js';
 import type { RuleService } from '../services/rule-service.js';
 
 interface PricingRoutesOptions {
@@ -7,9 +8,9 @@ interface PricingRoutesOptions {
   quotes: QuoteService;
 }
 
-const idParams = {
+export const idParams = {
   type: 'object', required: ['id'],
-  properties: { id: { type: 'string', pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' } },
+  properties: { id: { type: 'string', pattern: UUID_PATTERN } },
 };
 
 const createRules = {

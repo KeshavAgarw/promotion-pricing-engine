@@ -461,11 +461,10 @@ original rejection reasons and budget accounting, so explanations match
 unindexed pricing. Building the complete rejection trace still visits
 the skipped rule IDs.
 
-The server supplies the pricing timestamp. A quote request may contain a
-`customerId`, but the default deployment has no trusted customer history
-provider. Customer-gated rules therefore require trusted context and
-cannot be enabled by supplying customer history in a request. Integration
-tests inject an explicit server-side fixture. Quotes and replays never
+The server supplies the pricing timestamp. Phase 6 supplies trusted
+customer history for requests with a registered `customerId`. Customer
+history in the request is rejected. Historical Phase 5 integration tests
+still use an explicit server-side fixture. Quotes and replays never
 consume customer promotions.
 
 Replay reads the original quote and historical rule version, then runs
@@ -512,3 +511,127 @@ was **15.109 ms p50** and **25.433 ms p95**.
 | Sparse items | 0.767 / 2.733 | 21 | 0 / 30 |
 | Dense stackable items | 1.879 / 2.405 | 301 | 0 / 30 |
 | Overlapping bundles | 21.384 / 26.656 | 13,461 | 0 / 30 |
+
+## Phase 6 customer eligibility and purchase confirmation
+
+### Customer history and the quote lifecycle
+
+Create a customer with `POST /customers` and an empty JSON object, and
+retrieve it with `GET /customers/:id`. A `POST /quotes` request with a
+registered `customerId` reads that customer's history in a read-only,
+repeatable-read transaction. PostgreSQL supplies completed visits from
+the pricing timestamp's UTC month and the latest redemption at or before
+that timestamp for each relevant cooldown rule. The engine still applies
+the existing Nth-visit policy and exact 30-day cooldown. Rule IDs identify
+the same promotion across published versions.
+
+Unknown customer IDs return 404. Anonymous quotes can use unrestricted
+offers and require an identified customer's new quote before confirmation.
+The client supplies no visit counts, redemption history, or eligibility
+flags. A quote stores the server-selected timestamp and database history.
+Only a confirmed purchase creates a visit and records redemptions.
+Historical replay uses the saved context even after history changes.
+
+### Database and transaction boundaries
+
+The startup migration adds `customers`, `orders`, `customer_visits`,
+`redemptions`, and `confirmation_keys`. The customer row supplies
+one stable lock target. Orders have a unique original quote FK.
+Visits have a unique order FK, and redemptions are unique by order and
+stable rule ID. History indexes support the eligibility queries. Orders,
+visits, redemptions and confirmation records are immutable. The
+migration works after Phase 5 and on a fresh database.
+
+Confirmation starts a PostgreSQL transaction, checks the idempotency
+record, and serialises contenders for the same key with a transaction
+advisory lock. It rechecks the key before locking the customer row with
+`SELECT ... FOR UPDATE`. Every new confirmation acquires locks in that
+order. Under the customer lock, it reads the latest committed history
+and runs the original quote's rule version through the pricing engine.
+Confirmation timestamps advance by a millisecond when necessary so a
+visit already committed in the same millisecond still counts. The lock
+is shared by every app instance using this database. The transaction
+does not make external network calls.
+
+If the total, selected applications or allocation has changed, the API
+commits a replacement quote and returns **409** with
+`reconfirmation_required`. Review that quote and confirm it using a new
+key. A successful confirmation atomically commits the order, one visit,
+any restricted redemptions, and the idempotency record before returning
+**201**. The order stores the confirmed pricing result.
+
+### Expiry, retries, and errors
+
+A quote expires 15 minutes after its stored pricing timestamp. A quote
+that has expired returns `quote_expired`; obtain a fresh quote using the
+active rules. Until expiry, confirmation uses the original version even
+if another version was published. A reconfirmation quote uses the same
+historical version and has its own 15-minute lifetime. Historical replay
+is independent of expiry.
+
+An idempotency key is global and binds the original quote ID and optional
+branch ID. Repeated requests return the same committed result, including
+a persisted replacement quote if reconfirmation was required. Using the
+key with different input returns `idempotency_conflict`. A different
+key cannot create another order for an already confirmed quote.
+Abandoned quotes reserve no eligibility. Other errors do not reserve a
+key or leave partial purchases, and budget exhaustion returns 422.
+There are no payment calls or payment side effects.
+
+```sh
+curl -X POST http://localhost:3000/customers -H 'content-type: application/json' -d '{}'
+curl http://localhost:3000/customers/CUSTOMER_ID
+curl -X POST http://localhost:3000/quotes \
+  -H 'content-type: application/json' \
+  -d '{"customerId":"CUSTOMER_ID","cart":{"lines":[{"id":"line-1","productId":"shirt","category":"clothing","quantity":1,"unitPriceMinor":1000}]}}'
+curl -X POST http://localhost:3000/quotes/QUOTE_ID/redeem \
+  -H 'content-type: application/json' -H 'idempotency-key: purchase-123' \
+  -d '{"branchId":"north"}'
+curl http://localhost:3000/orders/ORDER_ID
+```
+
+These endpoints assume a trusted assessment environment. Authentication
+and authorization are outside this phase. The concurrency tests cover
+independent processes' database locking protocol using two independent
+Fastify app instances and pools in one test environment. Coordinated
+rule publishing, Docker replicas, load balancing, and a throughput test
+remain later work. Hot customers deliberately serialise and can queue
+pool connections under bursts.
+
+### Verification and preliminary timings
+
+With `TEST_DATABASE_URL` set, run `npm test -- --reporter=default
+--silent=false` to see purchase timing observations. The integration
+suite creates a disposable database. In each of three rounds it
+submitted 200 distinct, eligible quotes for one customer through two
+Fastify instances and two PostgreSQL pools. Each round produced one
+purchase at 800 minor units and 199 persisted reconfirmation quotes at
+1,000 minor units. PostgreSQL contained exactly one corresponding order,
+visit and restricted redemption per round. A retry through the other
+instance returned the winning order.
+
+| Round | Confirmation p50 / p95 (ms) | Customer-lock query p50 / p95 (ms) | Peak pool queue |
+|---|---:|---:|---:|
+| 1 | 1196.806 / 2112.084 | 185.062 / 268.092 | 180 |
+| 2 | 909.125 / 1615.457 | 147.439 / 189.532 | 180 |
+| 3 | 917.691 / 1619.949 | 149.831 / 194.302 | 180 |
+
+The lock-query timing includes the database round trip and time waiting
+for the row lock. End-to-end timing includes pool checkout. The queues
+cleared without observed acquisition timeouts, deadlocks or unexpected
+transaction failures during the 600-attempt test.
+
+Over 60 serial requests after five warm-ups, Fastify injection measured
+authoritative quote latency at **5.536 / 10.007 ms p50 / p95** and
+confirmation latency at **11.044 / 19.987 ms**. The unchanged Phase 5
+loopback HTTP quote fixture measured **16.173 / 44.312 ms** over 100
+samples. That fixture uses anonymous quotes.
+
+| Unchanged in-process fixture | Pricing p50 / p95 (ms) | Budget failures |
+|---|---:|---:|
+| Sparse items | 0.739 / 1.687 | 0 / 30 |
+| Dense stackable items | 1.857 / 6.722 | 0 / 30 |
+| Overlapping bundles | 22.202 / 44.214 | 0 / 30 |
+
+These are preliminary latency measurements. They do not establish HTTP
+throughput or validate a Docker-based two-replica deployment.

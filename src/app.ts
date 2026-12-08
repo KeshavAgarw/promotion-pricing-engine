@@ -3,6 +3,9 @@ import type { Database } from './db/client.js';
 import { GenerationBudgetExceededError } from './engine/candidate-generator.js';
 import { SearchBudgetExceededError } from './engine/optimizer.js';
 import { healthRoutes } from './routes/health.js';
+import { purchaseRoutes } from './routes/purchases.js';
+import { CustomerService } from './services/customer-service.js';
+import { PurchaseService } from './services/purchase-service.js';
 import { pricingRoutes } from './routes/pricing.js';
 import { QuoteService, type QuoteServiceOptions } from './services/quote-service.js';
 import { RuleService } from './services/rule-service.js';
@@ -10,7 +13,11 @@ import { ServiceError } from './services/service-error.js';
 
 export function buildApp(
   options: FastifyServerOptions = {},
-  dependencies?: { db: Database; quoteOptions?: QuoteServiceOptions },
+  dependencies?: {
+    db: Database;
+    quoteOptions?: QuoteServiceOptions;
+    observeCustomerLockMs?: (duration: number) => void;
+  },
 ) {
   const app = Fastify({
     ...options,
@@ -32,9 +39,12 @@ export function buildApp(
   app.register(healthRoutes);
   if (dependencies) {
     const rules = new RuleService(dependencies.db);
-    const quotes = new QuoteService(dependencies.db, rules, dependencies.quoteOptions);
+    const customers = new CustomerService(dependencies.db);
+    const quotes = new QuoteService(dependencies.db, rules, customers, dependencies.quoteOptions);
+    const purchases = new PurchaseService(dependencies.db, rules, quotes, dependencies.observeCustomerLockMs);
     app.addHook('onReady', async () => rules.recoverActive());
     app.register(pricingRoutes, { rules, quotes });
+    app.register(purchaseRoutes, { customers, purchases });
   }
   return app;
 }

@@ -50,8 +50,8 @@ export class RuleService {
     return version;
   }
 
-  async get(id: string): Promise<RuleVersion> {
-    const [version] = await this.db.select().from(ruleVersions).where(eq(ruleVersions.id, id));
+  async get(id: string, db: Pick<Database, 'select'> = this.db): Promise<RuleVersion> {
+    const [version] = await db.select().from(ruleVersions).where(eq(ruleVersions.id, id));
     if (!version) throw new ServiceError(404, 'version_not_found', 'Rule version not found');
     return version;
   }

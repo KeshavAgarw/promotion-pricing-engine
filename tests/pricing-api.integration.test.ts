@@ -115,7 +115,10 @@ describe.skipIf(!testUrl)('pricing API with PostgreSQL', () => {
     }
     const version = await createVersion([{ ...fixed(100), eligibility: { oncePer30Days: true } }]);
     await publish(version.id);
-    expect(await quote('client-claim')).toMatchObject({
+    const unknownCustomer = await app.inject({ method: 'POST', url: '/quotes', payload: { cart, customerId: validId } });
+    expect(unknownCustomer.statusCode).toBe(404);
+    expect(unknownCustomer.json()).toMatchObject({ error: { code: 'customer_not_found' } });
+    expect(await quote()).toMatchObject({
       result: { finalTotalMinor: 2_000, rejections: [{ detail: 'customer_required' }] },
     });
   });
