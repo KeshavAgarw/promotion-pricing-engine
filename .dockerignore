@@ -5,3 +5,5 @@
 !tsconfig.build.json
 !src/
 !src/**
+!drizzle/
+!drizzle/**

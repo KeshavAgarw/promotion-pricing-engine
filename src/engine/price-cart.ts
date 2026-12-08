@@ -1,6 +1,6 @@
 import type { Cart } from '../types/cart.js';
 import type { PricingContext } from '../types/pricing.js';
-import type { PromotionRule } from '../types/promotion.js';
+import type { PromotionRule, RuleRejection } from '../types/promotion.js';
 import { allocateDiscounts } from './allocation.js';
 import { generatePromotionCandidates } from './candidate-generator.js';
 import { compareIds, expandCart, subtotal } from './cart.js';
@@ -8,9 +8,10 @@ import { optimizePromotions } from './optimizer.js';
 
 /** Pure pricing result. Call optimizePromotions directly for search diagnostics. */
 export function priceCart(
-  cart: Cart, rules: readonly PromotionRule[], context: PricingContext, options?: { maxNodes?: number },
+  cart: Cart, rules: readonly PromotionRule[], context: PricingContext,
+  options?: { maxNodes?: number; skippedRejections?: readonly RuleRejection[] },
 ) {
-  const generated = generatePromotionCandidates(cart, rules, context);
+  const generated = generatePromotionCandidates(cart, rules, context, options?.skippedRejections);
   const units = expandCart(cart);
   const originalSubtotalMinor = subtotal(units);
   const optimized = optimizePromotions(units, generated.candidates, options);

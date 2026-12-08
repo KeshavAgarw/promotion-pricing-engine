@@ -10,6 +10,13 @@ import { validatePricingContext, validatePromotionRules } from './validation.js'
 
 export const MAX_GENERATION_STEPS = 100_000;
 
+export class GenerationBudgetExceededError extends RangeError {
+  constructor() {
+    super(`Promotion candidate generation exceeds ${MAX_GENERATION_STEPS} steps`);
+    this.name = 'GenerationBudgetExceededError';
+  }
+}
+
 type CountStep = () => void;
 type Emit = (
   savings: number, consumed?: readonly CartUnit[], rewards?: readonly CartUnit[],
@@ -143,6 +150,7 @@ function generateForRule(
 
 export function generatePromotionCandidates(
   cart: Cart, rules: readonly PromotionRule[], context: PricingContext,
+  skippedRejections: readonly RuleRejection[] = [],
 ): { candidates: PromotionCandidate[]; rejections: RuleRejection[] } {
   const units = expandCart(cart);
   validatePromotionRules(rules);
@@ -150,11 +158,13 @@ export function generatePromotionCandidates(
 
   const cartSubtotal = subtotal(units);
   const candidates = new Map<string, PromotionCandidate>();
-  const rejections: RuleRejection[] = [];
-  let steps = 0;
+  const rejections: RuleRejection[] = [...skippedRejections];
+  // An indexed-out rule still costs its original rule-visit step.
+  let steps = skippedRejections.length;
+  if (steps > MAX_GENERATION_STEPS) throw new GenerationBudgetExceededError();
   const step = () => {
     if (++steps > MAX_GENERATION_STEPS) {
-      throw new RangeError(`Promotion candidate generation exceeds ${MAX_GENERATION_STEPS} steps`);
+      throw new GenerationBudgetExceededError();
     }
   };
 

@@ -382,3 +382,133 @@ Every run proved the same final price for its fixture. Dense-item
 median latency rose by 0.124 ms. The bundle p95 rose by 15.267 ms while
 its median fell by 2.279 ms. These sample-to-sample comparisons include
 runtime variation and cannot isolate allocation cost.
+
+## Phase 5 rule versions and quotes
+
+### Database and startup
+
+The Drizzle definitions live in `src/db/schema.ts`. The checked-in SQL
+migration creates three tables:
+
+- `rule_versions` stores each complete rule set in JSONB, its UUID,
+  creation time, first publication time, and a SHA-256 content hash.
+  The hash uses rule-ID order and sorted object keys. Identical content
+  can have distinct version IDs. A database trigger protects historical
+  content and timestamps and prevents deleting a historical version.
+- `active_version` stores one pointer to the active version and the time
+  the pointer was last changed. It starts with no active version.
+- `quotes` stores the version foreign key, original cart, pricing context,
+  algorithm version, complete result, and creation time. It indexes the
+  version foreign key and rejects updates to saved quotes.
+
+The server runs checked-in Drizzle migrations before listening, both
+with `npm start` and with Compose. The database role must have permission
+to run the migrations. A PostgreSQL advisory lock serialises startup
+migration attempts. Drizzle's journal records completed migrations so
+restarts reuse the existing schema and data. The server then recovers the
+active snapshot from the database. Build the image with `docker compose
+up --build --wait`; the image includes the migration directory.
+
+### API
+
+| Method and path | Success response |
+|---|---|
+| `POST /rules/versions` | 201, new immutable version metadata and rules |
+| `POST /rules/versions/:id/publish` | 200, activated version and pointer update time |
+| `GET /rules/versions/:id` | 200, historical version |
+| `GET /rules/active` | 200, active version |
+| `POST /quotes` | 201, saved quote with ID, version, pricing inputs and complete result |
+| `GET /quotes/:id` | 200, saved quote |
+| `GET /quotes/:id/replay` | 200, recalculated result and a `matches` flag |
+
+Create a complete rule version, then publish the returned version ID.
+
+```sh
+curl -X POST http://localhost:3000/rules/versions \
+  -H 'content-type: application/json' \
+  -d '{"rules":[{"id":"shirt-10","type":"percentage","basisPoints":1000,"selector":{"kind":"product","productId":"shirt"},"priority":0,"stackable":true}]}'
+curl -X POST http://localhost:3000/rules/versions/VERSION_ID/publish
+curl http://localhost:3000/rules/active
+curl -X POST http://localhost:3000/quotes \
+  -H 'content-type: application/json' \
+  -d '{"cart":{"lines":[{"id":"line-1","productId":"shirt","category":"clothing","quantity":2,"unitPriceMinor":2000}]}}'
+curl http://localhost:3000/quotes/QUOTE_ID/replay
+```
+
+Errors have an `error` object with `code` and `message`. Malformed requests
+and invalid rule or cart input return 400. Unknown UUIDs return 404,
+absence of an active version and unsupported algorithm versions return
+409, and generation or optimisation budget exhaustion returns 422.
+Database failures return 500 without exposing query details in the
+response. The quote route returns 201 only after the insert succeeds.
+
+### Publishing, snapshots, and replay
+
+Creating a version validates the complete rule set. Publishing compiles
+it before a transaction locks the singleton row and updates the pointer.
+The process serialises publication requests in the order they enter the
+service and swaps its frozen in-memory snapshot after each successful
+commit. A repeat publication of the active version is idempotent.
+A concurrent quote already holding the old snapshot can finish with it.
+Quotes starting after publication succeeds use the new snapshot. Failed
+publication leaves the preceding active snapshot intact.
+
+The snapshot indexes item selectors by product or category. A Buy X Get Y
+rule is indexed by its buy selector and a bundle by a required component.
+Order rules are always passed through. The engine handles remaining
+requirements and customer eligibility. Indexed-out rules retain their
+original rejection reasons and budget accounting, so explanations match
+unindexed pricing. Building the complete rejection trace still visits
+the skipped rule IDs.
+
+The server supplies the pricing timestamp. A quote request may contain a
+`customerId`, but the default deployment has no trusted customer history
+provider. Customer-gated rules therefore require trusted context and
+cannot be enabled by supplying customer history in a request. Integration
+tests inject an explicit server-side fixture. Quotes and replays never
+consume customer promotions.
+
+Replay reads the original quote and historical rule version, then runs
+the pricing engine with the stored cart, timestamp, and customer context.
+It compares the entire deterministic result, including totals, selected
+and rejected applications, explanations and allocations. Runtime
+diagnostics are separate. A mismatch returns `matches: false` and the
+recalculated result. The current implementation supports algorithm
+version `1`; future incompatible versions require retaining the old
+implementation for replay.
+
+The cache guarantee applies to one serving process. Other processes do
+not automatically adopt a local publication. Coordinated multi-replica
+activation remains later work. The Phase 5 routes have no application
+authentication and are intended for a trusted assessment environment.
+
+### Real PostgreSQL tests and preliminary performance
+
+Run the suite against a PostgreSQL role that can create databases. The
+integration suite creates and drops its own database.
+
+```sh
+docker compose up -d --wait db
+TEST_DATABASE_URL=postgresql://pricing:pricing@127.0.0.1:5432/postgres npm test
+npm run typecheck
+npm run build
+TEST_DATABASE_URL=postgresql://pricing:pricing@127.0.0.1:5432/postgres node harness/benchmark-pricing-api.mjs
+node harness/benchmark-optimizer.mjs
+```
+
+Without `TEST_DATABASE_URL`, Vitest skips the PostgreSQL suite. The HTTP
+benchmark also uses a disposable database. It measures serial loopback
+requests through request validation, snapshot retrieval, pricing,
+allocation, quote persistence, and response serialization. This is
+preliminary latency measurement, separate from the later throughput test.
+
+Measured on this workspace with PostgreSQL 17, 30 cart lines, and 500
+active rules (60 matching). The serial loopback HTTP run returned and
+persisted all 100 measured quotes plus 10 warm-ups. Full response latency
+was **15.109 ms p50** and **25.433 ms p95**.
+
+| Unchanged in-process fixture | Pricing p50 / p95 (ms) | Nodes | Budget failures |
+|---|---:|---:|---:|
+| Sparse items | 0.767 / 2.733 | 21 | 0 / 30 |
+| Dense stackable items | 1.879 / 2.405 | 301 | 0 / 30 |
+| Overlapping bundles | 21.384 / 26.656 | 13,461 | 0 / 30 |

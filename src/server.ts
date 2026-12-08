@@ -1,8 +1,8 @@
-import { sql } from 'drizzle-orm';
 import { buildApp } from './app.js';
 import { createDatabase } from './db/client.js';
+import { migrateDatabase } from './db/migrate.js';
 
-const app = buildApp({ logger: true });
+let app: ReturnType<typeof buildApp> | undefined;
 
 try {
   const databaseUrl = process.env.DATABASE_URL;
@@ -16,15 +16,17 @@ try {
   }
 
   const { db, pool } = createDatabase(databaseUrl);
-  pool.on('error', (error) => app.log.error({ err: error }, 'Idle PostgreSQL connection failed'));
-  app.addHook('onClose', async () => pool.end());
+  const server = buildApp({ logger: true }, { db });
+  app = server;
+  pool.on('error', (error) => server.log.error({ err: error }, 'Idle PostgreSQL connection failed'));
+  server.addHook('onClose', async () => pool.end());
 
-  await db.execute(sql`select 1`);
-  await app.listen({ host: process.env.HOST ?? '127.0.0.1', port });
+  await migrateDatabase(pool);
+  await server.listen({ host: process.env.HOST ?? '127.0.0.1', port });
 
   const shutdown = () => {
-    void app.close().catch((error: unknown) => {
-      app.log.error({ err: error }, 'Shutdown failed');
+    void server.close().catch((error: unknown) => {
+      server.log.error({ err: error }, 'Shutdown failed');
       process.exitCode = 1;
     });
   };
@@ -32,7 +34,8 @@ try {
   process.once('SIGINT', shutdown);
   process.once('SIGTERM', shutdown);
 } catch (error) {
-  app.log.error({ err: error }, 'Startup failed');
+  if (app) app.log.error({ err: error }, 'Startup failed');
+  else console.error('Startup failed', error);
   process.exitCode = 1;
-  await app.close();
+  await app?.close();
 }
