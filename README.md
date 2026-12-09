@@ -1089,3 +1089,39 @@ reference on 250 seeded end-to-end cases. Compose verified 200 exact
 historical replays, 48 post-publication quotes and three 200-attempt
 redemption rounds. Every round recorded one purchase and 199
 reconfirmation quotes. Replica and PostgreSQL restart recovery passed.
+
+## Phase 8C final assessment evidence
+
+See the [compliance matrix and verification report](docs/assessment-verification.md)
+and the [machine-readable report](docs/assessment-verification.json).
+Pricing computes in memory against a compiled snapshot. A complete
+quote request still depends on PostgreSQL for the authoritative version
+lookup, customer history when a customer is supplied, and durable quote
+persistence before success. The lookup avoids a stale version on either
+replica after publication and adds a database operation to every quote.
+
+### Rerun the sustained test from a separate load generator
+
+Export or check out the repository on both machines. Start the application
+on the deployment host and wait for all services to be healthy.
+
+```sh
+cp .env.example .env
+docker compose up --build --wait
+```
+
+From a separate host with k6 installed and network access to the
+deployment's Nginx endpoint, run the following against a disposable
+assessment database. The harness publishes its 500-rule fixture and
+persists quotes. Replace the example URL with the deployment address.
+
+```sh
+BASE_URL=http://pricing-host:3000 RATES=200 WARMUP_SECONDS=12 STAGE_SECONDS=60 \
+  k6 run --quiet harness/phase7-load.js > assessment-sustained.json
+```
+
+The workload uses the same 30-line cart and 500-rule fixture as Phase 8A.
+The report separates validated successes, failed started requests, dropped
+iterations and search-budget failures. Keep PostgreSQL durability enabled
+for comparison. Record the deployment and load-generator resources with
+the report.

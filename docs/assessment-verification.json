@@ -1,0 +1,765 @@
+{
+  "schemaVersion": 1,
+  "phase": "8C",
+  "sources": {
+    "8A": {
+      "commit": "ceb98f7",
+      "evidence": "Phase 8A sustained k6 report, PostgreSQL sampler and README profiling tables"
+    },
+    "8B": {
+      "commit": "de05191",
+      "evidence": "Successful assessment:full JSON and the Phase 8B test and Compose results"
+    },
+    "8C": {
+      "cleanCheckoutCommit": "de05191fc09999eb60fd52df0a19e594a432de5f",
+      "evidence": "Fresh Vitest JSON, clean-clone Docker build and startup logs, runtime image inspection and HTTP smoke assertions"
+    }
+  },
+  "compliance": [
+    {
+      "id": "R01",
+      "requirement": "TypeScript service, PostgreSQL migrations and durable quote API",
+      "status": "PASS",
+      "evidence": "TypeScript and application builds passed. All three migrations ran on a fresh database. HTTP smoke persisted a quote priced at 400 minor units.",
+      "sources": [
+        "8C"
+      ]
+    },
+    {
+      "id": "R02",
+      "requirement": "Rule models and promotion eligibility",
+      "status": "PASS",
+      "evidence": "Golden and integration tests cover product/category, percentage/fixed, Buy X Get Y, bundles, thresholds, UTC visits and the exact 30-day cooldown.",
+      "sources": [
+        "8B",
+        "8C"
+      ]
+    },
+    {
+      "id": "R03",
+      "requirement": "Exact best-price search and deterministic ties",
+      "status": "PASS",
+      "evidence": "2,100 exhaustive candidate-set comparisons and 250 independent end-to-end comparisons passed. Search-budget exhaustion is explicitly rejected.",
+      "sources": [
+        "8B",
+        "8C"
+      ]
+    },
+    {
+      "id": "R04",
+      "requirement": "40 golden carts",
+      "status": "PASS",
+      "evidence": "40 passed and 0 failed. The README lists G01 through G40.",
+      "sources": [
+        "8B",
+        "8C"
+      ]
+    },
+    {
+      "id": "R05",
+      "requirement": "At least eight distinct greedy counterexamples",
+      "status": "PASS",
+      "evidence": "8 counterexamples, G33–G40, each beat the documented nominal-savings greedy strategy.",
+      "sources": [
+        "8B",
+        "8C"
+      ]
+    },
+    {
+      "id": "R06",
+      "requirement": "1,000 identical deterministic executions",
+      "status": "PASS",
+      "evidence": "The strengthened runner-covered test compared 1,000 same-order executions and 1,000 shuffled-rule executions against the same complete result and trace.",
+      "sources": [
+        "8C"
+      ]
+    },
+    {
+      "id": "R07",
+      "requirement": "Exact unit/line allocation and partial refunds",
+      "status": "PASS",
+      "evidence": "2,000 seeded quotes reconciled totals and refunded the original net amounts in two orders. G28 allocates 333/333/334 and refunds 666.",
+      "sources": [
+        "8B",
+        "8C"
+      ]
+    },
+    {
+      "id": "R08",
+      "requirement": "Immutable historical versions and 200 exact quote replays",
+      "status": "PASS",
+      "evidence": "The real Compose harness independently checked 200 persisted historical replays. Fresh-image HTTP smoke also persisted and replayed a quote.",
+      "sources": [
+        "8B",
+        "8C"
+      ]
+    },
+    {
+      "id": "R09",
+      "requirement": "Atomic rule publication across two replicas",
+      "status": "PASS",
+      "evidence": "Both replicas served verified traffic. The harness checked one deliberately held old quote and 48 explicitly post-publication quotes, plus concurrent publication and failure boundaries.",
+      "sources": [
+        "8B"
+      ]
+    },
+    {
+      "id": "R10",
+      "requirement": "200 concurrent confirmations with one restricted redemption",
+      "status": "PASS",
+      "evidence": "Three Nginx-routed rounds of 200 attempts each reconciled one order, visit and restricted redemption, with 199 persisted reconfirmation quotes and the winning retry.",
+      "sources": [
+        "8B"
+      ]
+    },
+    {
+      "id": "R11",
+      "requirement": "Purchase idempotency and rollback",
+      "status": "PASS",
+      "evidence": "PostgreSQL tests cover same-key retries, payload conflicts, injected rollback and retries after losing the committed response.",
+      "sources": [
+        "8B",
+        "8C"
+      ]
+    },
+    {
+      "id": "R12",
+      "requirement": "Replica and PostgreSQL restart/recovery",
+      "status": "PASS",
+      "evidence": "Compose exercised peer loss, stopped and restarted replicas, and recovered durable quotes, rule versions, orders and redemptions after restarting PostgreSQL.",
+      "sources": [
+        "8B"
+      ]
+    },
+    {
+      "id": "R13",
+      "requirement": "Independent invariant checker",
+      "status": "PASS",
+      "evidence": "12 negative tests detected corrupt evidence. 250 seeded end-to-end comparisons checked exact small-case results, determinism and refund invariants.",
+      "sources": [
+        "8B",
+        "8C"
+      ]
+    },
+    {
+      "id": "R14",
+      "requirement": "Reproducible seeded fixtures and assessment runner",
+      "status": "PASS",
+      "evidence": "Phase 8B full mode reported 163 passes with zero skips. Golden, generator and checker commands are in the README. The k6 fixture uses 30 lines and 500 rules.",
+      "sources": [
+        "8B"
+      ]
+    },
+    {
+      "id": "R15",
+      "requirement": "Clean checkout builds and starts as a two-replica Docker deployment",
+      "status": "PASS",
+      "evidence": "Clean local clone built a runtime image. A fresh Compose stack started all four services, applied three migrations and exercised both identical backend images with zero backend mounts. Cloud build required a temporary proxy CA secret and VFS disk cleanup.",
+      "sources": [
+        "8C"
+      ]
+    },
+    {
+      "id": "R16",
+      "requirement": "Unmodified Compose build on a separate deployment host",
+      "status": "NOT VERIFIED",
+      "evidence": "The Cloud build needed a temporary CA override. No separate deployment host was measured.",
+      "sources": [
+        "8C"
+      ]
+    },
+    {
+      "id": "R17",
+      "requirement": "Reproducible 60-second sustained load command",
+      "status": "PASS",
+      "evidence": "README defines the separate-generator command, the 12-second warm-up, 60 measured seconds, the exported fixture and result accounting.",
+      "sources": [
+        "8A",
+        "8C"
+      ]
+    },
+    {
+      "id": "R18",
+      "requirement": "Sustain 200 successful pricing requests per second",
+      "status": "FAIL",
+      "evidence": "200 rps offered yielded 136.583 successful rps, 8,195 successes and 3,798 dropped iterations in 60 seconds.",
+      "sources": [
+        "8A"
+      ]
+    },
+    {
+      "id": "R19",
+      "requirement": "Sustained quote latency below 50 ms p95",
+      "status": "FAIL",
+      "evidence": "Measured p95 was 5,621.819 ms. Started-request failures and search-budget failures were both zero.",
+      "sources": [
+        "8A"
+      ]
+    },
+    {
+      "id": "R20",
+      "requirement": "Performance diagnosis on separate generator/application hosts",
+      "status": "PARTIAL",
+      "evidence": "Same-host profiling and an isolated static generator control passed. A separate-host durable run and per-process CPU/statement attribution are pending.",
+      "sources": [
+        "8A"
+      ]
+    },
+    {
+      "id": "R21",
+      "requirement": "Level 3, frontend and persistent refund transactions",
+      "status": "NOT VERIFIED",
+      "evidence": "Deferred by scope. The assessment covers the existing pure refund calculations.",
+      "sources": [
+        "8B",
+        "8C"
+      ]
+    }
+  ],
+  "golden": {
+    "passed": 40,
+    "failed": 0,
+    "greedyCounterexamples": 8,
+    "cases": [
+      {
+        "id": "G01",
+        "description": "No offers",
+        "passed": true,
+        "errors": [],
+        "expectedFinalMinor": 1000
+      },
+      {
+        "id": "G02",
+        "description": "Unmatched product",
+        "passed": true,
+        "errors": [],
+        "expectedFinalMinor": 1000
+      },
+      {
+        "id": "G03",
+        "description": "Percentage by product",
+        "passed": true,
+        "errors": [],
+        "expectedFinalMinor": 1600
+      },
+      {
+        "id": "G04",
+        "description": "Percentage by category",
+        "passed": true,
+        "errors": [],
+        "expectedFinalMinor": 1500
+      },
+      {
+        "id": "G05",
+        "description": "Fixed amount per unit",
+        "passed": true,
+        "errors": [],
+        "expectedFinalMinor": 975
+      },
+      {
+        "id": "G06",
+        "description": "Fixed discount capped at price",
+        "passed": true,
+        "errors": [],
+        "expectedFinalMinor": 0
+      },
+      {
+        "id": "G07",
+        "description": "Percentage rounds down per unit",
+        "passed": true,
+        "errors": [],
+        "expectedFinalMinor": 360
+      },
+      {
+        "id": "G08",
+        "description": "Free unit has zero percentage savings",
+        "passed": true,
+        "errors": [],
+        "expectedFinalMinor": 90
+      },
+      {
+        "id": "G09",
+        "description": "Cheapest eligible reward",
+        "passed": true,
+        "errors": [],
+        "expectedFinalMinor": 900
+      },
+      {
+        "id": "G10",
+        "description": "Repeated Buy X Get Y",
+        "passed": true,
+        "errors": [],
+        "expectedFinalMinor": 1000
+      },
+      {
+        "id": "G11",
+        "description": "Missing Buy X qualifier",
+        "passed": true,
+        "errors": [],
+        "expectedFinalMinor": 700
+      },
+      {
+        "id": "G12",
+        "description": "Bundle reaches fixed package price",
+        "passed": true,
+        "errors": [],
+        "expectedFinalMinor": 750
+      },
+      {
+        "id": "G13",
+        "description": "Bundle cannot fill both slots from one unit",
+        "passed": true,
+        "errors": [],
+        "expectedFinalMinor": 400
+      },
+      {
+        "id": "G14",
+        "description": "Order threshold equality",
+        "passed": true,
+        "errors": [],
+        "expectedFinalMinor": 900
+      },
+      {
+        "id": "G15",
+        "description": "Order threshold missed by one",
+        "passed": true,
+        "errors": [],
+        "expectedFinalMinor": 999
+      },
+      {
+        "id": "G16",
+        "description": "Order percentage",
+        "passed": true,
+        "errors": [],
+        "expectedFinalMinor": 900
+      },
+      {
+        "id": "G17",
+        "description": "Nth visit qualifies in UTC month",
+        "passed": true,
+        "errors": [],
+        "expectedFinalMinor": 400
+      },
+      {
+        "id": "G18",
+        "description": "Nth visit rejects too-early customer",
+        "passed": true,
+        "errors": [],
+        "expectedFinalMinor": 500
+      },
+      {
+        "id": "G19",
+        "description": "Nth visit rejects too-late customer",
+        "passed": true,
+        "errors": [],
+        "expectedFinalMinor": 500
+      },
+      {
+        "id": "G20",
+        "description": "Anonymous shopper cannot receive restricted benefit",
+        "passed": true,
+        "errors": [],
+        "expectedFinalMinor": 500
+      },
+      {
+        "id": "G21",
+        "description": "Cooldown still active one millisecond early",
+        "passed": true,
+        "errors": [],
+        "expectedFinalMinor": 500
+      },
+      {
+        "id": "G22",
+        "description": "Cooldown ends at exactly thirty days",
+        "passed": true,
+        "errors": [],
+        "expectedFinalMinor": 380
+      },
+      {
+        "id": "G23",
+        "description": "Cooldown is specific to stable rule identity",
+        "passed": true,
+        "errors": [],
+        "expectedFinalMinor": 380
+      },
+      {
+        "id": "G24",
+        "description": "10 percent and 15 percent share an exclusivity group",
+        "passed": true,
+        "errors": [],
+        "expectedFinalMinor": 850
+      },
+      {
+        "id": "G25",
+        "description": "Priority breaks a price tie",
+        "passed": true,
+        "errors": [],
+        "expectedFinalMinor": 400
+      },
+      {
+        "id": "G26",
+        "description": "Stable rule ID breaks equal-priority tie",
+        "passed": true,
+        "errors": [],
+        "expectedFinalMinor": 400
+      },
+      {
+        "id": "G27",
+        "description": "Stackable discounts on the same unit",
+        "passed": true,
+        "errors": [],
+        "expectedFinalMinor": 0
+      },
+      {
+        "id": "G28",
+        "description": "Order allocation and 666-minor-unit partial refund",
+        "passed": true,
+        "errors": [],
+        "expectedFinalMinor": 2000
+      },
+      {
+        "id": "G29",
+        "description": "Order allocation follows item discounts",
+        "passed": true,
+        "errors": [],
+        "expectedFinalMinor": 150
+      },
+      {
+        "id": "G30",
+        "description": "Quantity refund selects earliest unrefunded unit",
+        "passed": true,
+        "errors": [],
+        "expectedFinalMinor": 199
+      },
+      {
+        "id": "G31",
+        "description": "Free reward refunds zero",
+        "passed": true,
+        "errors": [],
+        "expectedFinalMinor": 500
+      },
+      {
+        "id": "G32",
+        "description": "Order ignores zero-priced unit weights",
+        "passed": true,
+        "errors": [],
+        "expectedFinalMinor": 0
+      },
+      {
+        "id": "G33",
+        "description": "Two $20 shirts and a $10 cap",
+        "passed": true,
+        "errors": [],
+        "expectedFinalMinor": 3400,
+        "greedyTotal": 4000
+      },
+      {
+        "id": "G34",
+        "description": "One pair blocks two compatible bundles",
+        "passed": true,
+        "errors": [],
+        "expectedFinalMinor": 200,
+        "greedyTotal": 240
+      },
+      {
+        "id": "G35",
+        "description": "Non-stackable order offer versus disjoint unit savings",
+        "passed": true,
+        "errors": [],
+        "expectedFinalMinor": 80,
+        "greedyTotal": 100
+      },
+      {
+        "id": "G36",
+        "description": "Exclusivity allows repeats of the winning rule",
+        "passed": true,
+        "errors": [],
+        "expectedFinalMinor": 180,
+        "greedyTotal": 200
+      },
+      {
+        "id": "G37",
+        "description": "Cooldown slot belongs on the smaller eligible unit",
+        "passed": true,
+        "errors": [],
+        "expectedFinalMinor": 135,
+        "greedyTotal": 200
+      },
+      {
+        "id": "G38",
+        "description": "Clipped stack wastes an exclusivity group",
+        "passed": true,
+        "errors": [],
+        "expectedFinalMinor": 35,
+        "greedyTotal": 100
+      },
+      {
+        "id": "G39",
+        "description": "Reserve cheap reward to unlock dear reward",
+        "passed": true,
+        "errors": [],
+        "expectedFinalMinor": 110,
+        "greedyTotal": 200
+      },
+      {
+        "id": "G40",
+        "description": "Repeated non-stackable item rule beats one stackable application",
+        "passed": true,
+        "errors": [],
+        "expectedFinalMinor": 180,
+        "greedyTotal": 215
+      }
+    ]
+  },
+  "automatedTests": {
+    "passed": 163,
+    "failed": 0,
+    "skipped": 0,
+    "realPostgresql": true,
+    "typecheck": "PASS",
+    "applicationBuild": "PASS"
+  },
+  "distributed": {
+    "publication": {
+      "name": "publication",
+      "continuousQuotes": 159,
+      "postPublicationQuotes": 48,
+      "heldOldQuote": 1,
+      "exactReplays": 200,
+      "replicas": [
+        "backend1",
+        "backend2"
+      ],
+      "independentChecks": true,
+      "publicationMs": {
+        "p50": 25.497,
+        "p95": 57.096,
+        "p99": 57.096
+      },
+      "duringPublicationMs": {
+        "p50": 18.176,
+        "p95": 42.688,
+        "p99": 51.211
+      },
+      "activeLookupMs": {
+        "p50": 2.005,
+        "p95": 8.683,
+        "p99": 28.794
+      }
+    },
+    "publicationRecovery": {
+      "name": "publication-recovery",
+      "invalidRejected": true,
+      "failedUpdateRolledBack": true,
+      "peerRestartedDuringPublish": true,
+      "killedBeforeCommit": true,
+      "peerDownDuringSuccessfulPublish": true,
+      "committedResponseLost": true,
+      "transientErrors": 0
+    },
+    "redemptionRounds": [
+      {
+        "name": "redemption",
+        "round": 1,
+        "counts": {
+          "orders": 1,
+          "visits": 1,
+          "matching_visits": 1,
+          "redemptions": 1,
+          "matching_redemptions": 1,
+          "winning_keys": 1,
+          "replacements": 199
+        },
+        "independentChecks": true,
+        "replicaRequests": {
+          "backend1": 100,
+          "backend2": 100
+        },
+        "confirmationMs": {
+          "p50": 1141.687,
+          "p95": 1733.826,
+          "p99": 1776.677
+        },
+        "lockQueryMs": {
+          "p50": 127.635,
+          "p95": 230.035,
+          "p99": 249.44
+        },
+        "observedPoolActive": 10,
+        "observedPoolQueued": 89
+      },
+      {
+        "name": "redemption",
+        "round": 2,
+        "counts": {
+          "orders": 1,
+          "visits": 1,
+          "matching_visits": 1,
+          "redemptions": 1,
+          "matching_redemptions": 1,
+          "winning_keys": 1,
+          "replacements": 199
+        },
+        "independentChecks": true,
+        "replicaRequests": {
+          "backend1": 100,
+          "backend2": 100
+        },
+        "confirmationMs": {
+          "p50": 1088.666,
+          "p95": 1644.6,
+          "p99": 1696.823
+        },
+        "lockQueryMs": {
+          "p50": 134.216,
+          "p95": 258.119,
+          "p99": 264.996
+        },
+        "observedPoolActive": 10,
+        "observedPoolQueued": 89
+      },
+      {
+        "name": "redemption",
+        "round": 3,
+        "counts": {
+          "orders": 1,
+          "visits": 1,
+          "matching_visits": 1,
+          "redemptions": 1,
+          "matching_redemptions": 1,
+          "winning_keys": 1,
+          "replacements": 199
+        },
+        "independentChecks": true,
+        "replicaRequests": {
+          "backend1": 100,
+          "backend2": 100
+        },
+        "confirmationMs": {
+          "p50": 872.047,
+          "p95": 1619.232,
+          "p99": 1666.138
+        },
+        "lockQueryMs": {
+          "p50": 145.477,
+          "p95": 200.439,
+          "p99": 217.331
+        },
+        "observedPoolActive": 10,
+        "observedPoolQueued": 88
+      }
+    ],
+    "restartRecovery": {
+      "name": "restart-recovery",
+      "bothBackends": true,
+      "postgres": true,
+      "quoteReplay": true,
+      "historicalRules": true,
+      "order": true,
+      "redemption": true,
+      "lostPurchaseResponseRecovered": true
+    }
+  },
+  "docker": {
+    "imageId": "sha256:2e2a5a33c82f5f558dce4b6f2659793cb24680d87fd33f129797d5f88c906fda",
+    "replicas": [
+      {
+        "name": "promotion8c-backend1-1",
+        "backendMounts": 0,
+        "health": "healthy"
+      },
+      {
+        "name": "promotion8c-backend2-1",
+        "backendMounts": 0,
+        "health": "healthy"
+      }
+    ],
+    "migrations": 3,
+    "httpSmoke": {
+      "replicas": [
+        "backend1",
+        "backend2"
+      ],
+      "persistedQuote": true,
+      "finalMinor": 400,
+      "historicalReplay": true
+    },
+    "cloudBuildAdaptation": "Temporary BuildKit secret mounts the Cloud proxy CA for npm. No project Dockerfile changes.",
+    "cloudStorageRecovery": "The VFS layer store exhausted disk during image build and then PostgreSQL initdb. Removed disposable runtime containers and build cache, preserved the pre-existing PostgreSQL volume, and recreated the isolated verification stack successfully."
+  },
+  "performance": {
+    "status": "FAIL",
+    "windowSeconds": 60,
+    "warmupSeconds": 12,
+    "cartLines": 30,
+    "activeRules": 500,
+    "offeredRequestsPerSecond": 200,
+    "successfulRequestsPerSecond": 136.583,
+    "successfulRequests": 8195,
+    "latencyMs": {
+      "p50": 1699.236,
+      "p95": 5621.819,
+      "p99": 5834.703
+    },
+    "droppedIterations": 3798,
+    "failedStartedRequests": 0,
+    "searchBudgetFailures": 0,
+    "durablePersistence": true,
+    "resourceLimits": {
+      "cpuCores": 2,
+      "memoryBytes": 8589934592,
+      "observedAverageCpuCores": 1.9460747628159465,
+      "observedPeakMemoryBytes": 4026392576,
+      "separateGeneratorHost": false
+    },
+    "profiling": {
+      "p95Ms": {
+        "http_input": 0.832,
+        "cart_validation": 0.312,
+        "pool_acquire": 5329.461,
+        "active_lookup": 2863.334,
+        "compiled_snapshot": 0.008,
+        "rule_index": 0.211,
+        "candidates": 1.533,
+        "optimization": 0.295,
+        "allocation": 0.247,
+        "quote_serialization": 4.78,
+        "quote_insert": 2905.917,
+        "response_serialization": 7.931,
+        "service": 5497.562,
+        "event_loop_p95": 163.054
+      },
+      "poolWaitersObserved": 383,
+      "postgresWaitSamples": {
+        "quote_insert/executing": 175,
+        "quote_insert/IO:WalSync": 44,
+        "quote_insert/LWLock:WALWrite": 134,
+        "quote_insert/LWLock:BufferContent": 6,
+        "quote_insert/Lock:extend": 19,
+        "quote_insert/IO:WalInitWrite": 2,
+        "quote_insert/LWLock:LockManager": 5,
+        "other/executing": 1,
+        "other/Timeout:VacuumDelay": 1,
+        "active_pointer/Client:ClientRead": 1,
+        "quote_insert/IO:DataFileExtend": 4,
+        "active_pointer/executing": 1
+      }
+    },
+    "experiments": {
+      "comparable200RpsSuccessfulRates": {
+        "baseline": 99.667,
+        "narrowInsertReturn": 127.917,
+        "narrowAndLz4": 138.25,
+        "narrowAndSharedResponseJson": 101.917
+      },
+      "retained": [
+        "narrow INSERT RETURNING",
+        "conditional LZ4 migration"
+      ],
+      "reverted": [
+        "shared encoded response JSON"
+      ]
+    },
+    "nextStep": "Repeat the durable 60-second run with a separate k6 host and collect per-process CPU, PostgreSQL statement and WAL statistics before changing persistence or the pool."
+  }
+}

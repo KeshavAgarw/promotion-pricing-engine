@@ -160,10 +160,11 @@ describe('exact pricing', () => {
     expect(result.affectedUnitIds).toEqual(['["a",0]', '["b",0]']);
   });
 
-  it('produces identical results and traces over 1,000 runs and shuffled rule orders', () => {
+  it('produces identical results and traces over 1,000 runs with identical inputs and 1,000 shuffled rule orders', () => {
     const rules = [...shirtRules, fixed('not-there', 100), fixed('cap', 50)];
     const expected = priceCart(shirts, rules, context);
     for (let i = 0; i < 1_000; i++) {
+      expect(priceCart(shirts, rules, context)).toEqual(expected);
       const shuffled = [rules[i % 4], rules[(i + 3) % 4], rules[(i + 1) % 4], rules[(i + 2) % 4]];
       expect(priceCart(shirts, shuffled, context)).toEqual(expected);
     }
