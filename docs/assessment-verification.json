@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "phase": "9",
+  "phase": "10A",
   "sources": {
     "8A": {
       "commit": "ceb98f7",
-      "evidence": "Phase 8A sustained k6 report, PostgreSQL sampler and README profiling tables"
+      "evidence": "Phase 8A sustained k6 report, PostgreSQL sampler and sustained performance evidence"
     },
     "8B": {
       "commit": "de05191",
@@ -45,6 +45,29 @@
     },
     "sustainedPerformanceSource": "Phase 8A"
   },
+  "phase10aVerification": {
+    "milestoneCommitsBeforePackaging": 12,
+    "applicationCodeChanged": false,
+    "automatedTests": { "passed": 170, "filesPassed": 12, "skipped": 0, "postgresEnabled": true },
+    "typecheckPassed": true,
+    "applicationBuildPassed": true,
+    "quickAssessment": {
+      "passed": true,
+      "goldenPassed": 40,
+      "greedyCounterexamples": 8,
+      "postgres": "skipped in quick mode; verified by the separate automated run",
+      "distributed": "skipped in quick mode; prior evidence retained"
+    },
+    "docker": {
+      "cleanSourceNoCacheBuild": "BLOCKED",
+      "failedStep": "RUN npm ci",
+      "blocker": "Docker VFS could not create the build layer: no space left on device",
+      "freshComposeSmoke": "NOT VERIFIED",
+      "existingPhase8cStackHealthPassed": true
+    },
+    "sustainedPerformanceRerun": false,
+    "sustainedPerformanceSource": "Phase 8A"
+  },
   "compliance": [
     {
       "id": "R01",
@@ -79,7 +102,7 @@
       "id": "R04",
       "requirement": "40 golden carts",
       "status": "PASS",
-      "evidence": "40 passed and 0 failed. The README lists G01 through G40.",
+      "evidence": "40 passed and 0 failed. The golden fixture source contains G01 through G40.",
       "sources": [
         "8B",
         "8C"
@@ -266,9 +289,10 @@
       "id": "R24",
       "requirement": "Full Phase 9 image build via repository Dockerfile",
       "status": "NOT VERIFIED",
-      "evidence": "Cloud VFS storage exhaustion blocked the full build. Runtime image fallback passed on both replicas.",
+      "evidence": "A Phase 10A clean-source no-cache retry failed before npm ci could run because Docker VFS ran out of disk. The Phase 9 runtime image fallback passed on both replicas.",
       "sources": [
-        "9"
+        "9",
+        "10A"
       ]
     }
   ],

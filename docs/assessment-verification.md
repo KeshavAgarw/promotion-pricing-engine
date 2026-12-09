@@ -11,7 +11,7 @@ self-authored.
 | R01 | TypeScript service, PostgreSQL migrations and durable quote API | **PASS** | TypeScript and application builds passed. All three migrations ran on a fresh database. HTTP smoke persisted a quote priced at 400 minor units. | 8C |
 | R02 | Rule models and promotion eligibility | **PASS** | Golden and integration tests cover product/category, percentage/fixed, Buy X Get Y, bundles, thresholds, UTC visits and the exact 30-day cooldown. | 8B, 8C |
 | R03 | Exact best-price search and deterministic ties | **PASS** | 2,100 exhaustive candidate-set comparisons and 250 independent end-to-end comparisons passed. Search-budget exhaustion is explicitly rejected. | 8B, 8C |
-| R04 | 40 golden carts | **PASS** | 40 passed and 0 failed. The README lists G01 through G40. | 8B, 8C |
+| R04 | 40 golden carts | **PASS** | 40 passed and 0 failed. The golden fixture source contains G01 through G40. | 8B, 8C |
 | R05 | At least eight distinct greedy counterexamples | **PASS** | 8 counterexamples, G33–G40, each beat the documented nominal-savings greedy strategy. | 8B, 8C |
 | R06 | 1,000 identical deterministic executions | **PASS** | The strengthened runner-covered test compared 1,000 same-order executions and 1,000 shuffled-rule executions against the same complete result and trace. | 8C |
 | R07 | Exact unit/line allocation and partial refunds | **PASS** | 2,000 seeded quotes reconciled totals and refunded the original net amounts in two orders. G28 allocates 333/333/334 and refunds 666. | 8B, 8C |
@@ -103,3 +103,27 @@ unverified.
 The sustained load test was reused from Phase 8A because simulation adds
 a separate endpoint and does not alter ordinary quote pricing or
 persistence. Its throughput and latency requirements remain **FAIL**.
+
+## Phase 10A submission check
+
+The final packaging run passed **170 tests in 12 files** with real
+PostgreSQL and zero skips, along with the TypeScript check and build.
+Quick assessment passed the golden pack (40 cases, eight greedy
+counterexamples), TypeScript, build and automated checks. Quick mode
+skipped PostgreSQL and distributed checks by design. The separate
+automated run covered PostgreSQL. Unchanged distributed functionality
+retains its Phase 8B, 8C and 9 evidence.
+
+The Phase 10A no-cache Docker build used a clean export from the
+Phase 9 commit, with application and packaging inputs identical to
+the final submission. Docker VFS exhausted disk while preparing the
+`RUN npm ci` layer. The original Compose deployment remained healthy,
+and the Phase 9 fallback smoke remains the available Phase 9 runtime
+evidence. A fresh final-image Compose smoke remains outstanding.
+
+Open findings are R18 and R19 (**FAIL** for sustained throughput and
+p95 latency), R20 (**PARTIAL** for separate-host performance diagnosis),
+R16 and R24 (**NOT VERIFIED** for a separate-host Compose build and a
+full final multistage build), and R23 (**NOT VERIFIED**, features outside
+scope). The sustained performance run was reused unchanged from
+Phase 8A.
