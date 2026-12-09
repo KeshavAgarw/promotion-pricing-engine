@@ -74,3 +74,32 @@ PostgreSQL for the authoritative version pointer, customer history where
 applicable, and durable persistence before acknowledging success.
 The pointer read provides replica consistency and contributes to
 database traffic on each quote.
+
+## Phase 9 verification
+
+The final run passed **170 tests across 12 files**, with PostgreSQL
+enabled and zero skips. It includes five simulation integration tests
+and two fast-check properties. The properties completed **2,000**
+generated financial cases, including **500** exact independent
+comparisons. The golden runner passed all **40** carts with **8** greedy
+counterexamples. The independent checker CLI, TypeScript check and
+application build passed. An earlier full-suite run overlapped with a
+Docker build that exhausted Cloud disk and the existing concurrent
+purchase test fell short of its expected response count. The full suite
+passed when run separately.
+
+The multistage Dockerfile build was blocked by the Cloud VFS storage
+limit, including a retry with the temporary Cloud CA secret. For the
+runtime check, the compiled Phase 9 application and migrations were
+packaged on the previously verified Phase 8C runtime image. Both
+Compose replicas ran that same image with zero backend mounts, applied
+all four migrations to a disposable PostgreSQL database, and returned
+identical simulation results through Nginx. The draft reduced a
+confirmed order from 1,000 to 900 minor units (−10.00%), and the active
+version stayed in place. This verifies the Phase 9 container runtime
+and migration path. The complete multistage Phase 9 image build remains
+unverified.
+
+The sustained load test was reused from Phase 8A because simulation adds
+a separate endpoint and does not alter ordinary quote pricing or
+persistence. Its throughput and latency requirements remain **FAIL**.

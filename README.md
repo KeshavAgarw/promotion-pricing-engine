@@ -1125,3 +1125,102 @@ The report separates validated successes, failed started requests, dropped
 iterations and search-budget failures. Keep PostgreSQL durability enabled
 for comparison. Record the deployment and load-generator resources with
 the report.
+
+## Phase 9 — Historical rule simulation
+
+Create an immutable draft with `POST /rules/versions`, then use its ID
+directly. For example, this replaces the historical rules with one $1
+discount per matching shirt for the purpose of the comparison.
+
+```sh
+DRAFT_ID=$(curl -fsS http://localhost:3000/rules/versions \
+  -H 'Content-Type: application/json' \
+  -d '{"rules":[{"id":"shirt-100","type":"fixed","priority":1,"stackable":true,"selector":{"kind":"product","productId":"shirt"},"amountMinor":100}]}' \
+  | node -pe 'JSON.parse(require("node:fs").readFileSync(0,"utf8")).id')
+
+curl -fsS "http://localhost:3000/rules/versions/$DRAFT_ID/simulate" \
+  -H 'Content-Type: application/json' \
+  -d '{"from":"2026-01-01T00:00:00Z","to":"2026-01-04T00:00:00Z","maxOrders":40}'
+```
+
+For one completed shirt order originally priced at 1,000 minor units
+with no discount, the response includes these fields and an entry in
+`details` with the order ID, original version, confirmation timestamp,
+and its original and simulated totals and discounts.
+
+```json
+{
+  "examined": 1,
+  "simulated": 1,
+  "skipped": 0,
+  "hasMore": false,
+  "originalRevenueMinor": "1000",
+  "simulatedRevenueMinor": "900",
+  "originalTotalDiscountMinor": "0",
+  "simulatedTotalDiscountMinor": "100",
+  "revenueDifferenceMinor": "-100",
+  "revenueDifferencePercent": "-10.00",
+  "changed": { "increased": 0, "decreased": 1, "unchanged": 0 }
+}
+```
+
+- The range includes `from` and excludes `to`. It accepts UTC
+  timestamps with seconds and optional three-digit milliseconds and must
+  span at most 366 days. Supply an integer `maxOrders` from 1 to 40.
+  Orders are examined by confirmation time then ID. `hasMore` signals
+  additional matching orders outside this sample.
+- The original cart comes from the immutable quote linked to the order.
+  The price and timestamp come from the confirmed order. Confirmation
+  serializes each customer's purchases, and commits the order, visit and
+  redemptions together. Simulation reads that ledger strictly before the
+  confirmation timestamp in a read-only PostgreSQL snapshot. This
+  preserves visits that happened between quote and confirmation and
+  excludes the purchase's own visit and redemption. Proposed cooldowns
+  use the actual redemption history of the same rule IDs across versions.
+- This is a static counterfactual. Each order uses actual recorded
+  customer history. Earlier simulated orders do not change the inputs
+  to later ones, and the result does not predict what customers would
+  buy under different prices. Reconstruction assumes complete immutable
+  purchase history. Imported records need equivalent historical inputs.
+  A missing or mismatched confirmation visit, unsupported historical
+  algorithm, or unavailable original totals is reported as
+  `historical_inputs_unavailable`.
+- Aggregates cover only successful comparisons, including the original
+  amounts, and are exact decimal strings so sums beyond JavaScript's
+  safe integer range remain representable. The percentage measures
+  `(simulated - original) / original`, rounded to two decimal places,
+  with `null` for zero original revenue. An empty range returns zero
+  counts and amounts. A missing draft returns HTTP 404.
+- One simulation can run per replica. Extra requests receive HTTP 429.
+  The service yields between orders, applies a two-second SQL statement
+  timeout, and stops starting orders after a two-second processing
+  window. A single order runs synchronously within existing generation
+  and search budgets and may finish after that window. Skipped rows
+  carry a reason, including budget exhaustion. A database failure
+  fails the request. The simulation never persists a quote or mutates
+  publication, orders, visits, or redemptions.
+
+### Reproducing the generated checks
+
+`tests/pricing.property.test.ts` uses fast-check to run 1,500 financial
+cases and 500 smaller cases with an independent exhaustive comparison
+of both the price and selected application IDs. All 2,000 check monetary
+invariants, deterministic repricing, reversed rule ordering and full
+refund reconciliation in two valid unit sequences. The generators vary
+quantities, rounding, offer types, eligibility, exclusivity and stacking.
+A generation or search-budget failure fails the property.
+
+```sh
+npm test -- tests/pricing.property.test.ts
+TEST_DATABASE_URL=postgresql://pricing:pricing@127.0.0.1:5432/postgres \
+  npm test -- tests/simulation-api.integration.test.ts
+
+# Copy the seed, path and matching test name from the fast-check failure.
+FC_SEED=900502 FC_PATH='REPLACE_WITH_REPORTED_PATH' \
+  npm test -- tests/pricing.property.test.ts -t '500 small cases'
+```
+
+Default seeds are `901501` and `900502`. See the
+[assessment compliance matrix](docs/assessment-verification.md) and
+[JSON evidence](docs/assessment-verification.json) for verification
+counts and the existing performance limitations.

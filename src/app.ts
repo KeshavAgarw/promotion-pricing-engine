@@ -10,6 +10,7 @@ import { pricingRoutes } from './routes/pricing.js';
 import { QuoteService, type QuoteServiceOptions } from './services/quote-service.js';
 import { registerQuoteProfiling } from './services/quote-profile.js';
 import { RuleService } from './services/rule-service.js';
+import { SimulationService } from './services/simulation-service.js';
 import { ServiceError } from './services/service-error.js';
 
 export function buildApp(
@@ -59,7 +60,7 @@ export function buildApp(
     const quotes = new QuoteService(dependencies.db, rules, customers, dependencies.quoteOptions);
     const purchases = new PurchaseService(dependencies.db, rules, quotes, dependencies.observeCustomerLockMs);
     app.addHook('onReady', async () => rules.recoverActive());
-    app.register(pricingRoutes, { rules, quotes });
+    app.register(pricingRoutes, { rules, quotes, simulation: new SimulationService(dependencies.db, rules, quotes) });
     app.register(purchaseRoutes, { customers, purchases });
   }
   return app;

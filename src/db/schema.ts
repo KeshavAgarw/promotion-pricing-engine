@@ -45,7 +45,7 @@ export const orders = pgTable('orders', {
   versionId: uuid('version_id').notNull().references(() => ruleVersions.id),
   result: jsonb('result').$type<ReturnType<typeof priceCart>>().notNull(),
   confirmedAt: timestamp('confirmed_at', { withTimezone: true, precision: 3 }).notNull(),
-});
+}, (table) => [index('orders_confirmed_at_id_idx').on(table.confirmedAt, table.id)]);
 
 export const customerVisits = pgTable('customer_visits', {
   id: uuid('id').primaryKey(),

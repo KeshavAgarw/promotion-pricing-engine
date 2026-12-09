@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "phase": "8C",
+  "phase": "9",
   "sources": {
     "8A": {
       "commit": "ceb98f7",
@@ -14,6 +14,36 @@
       "cleanCheckoutCommit": "de05191fc09999eb60fd52df0a19e594a432de5f",
       "evidence": "Fresh Vitest JSON, clean-clone Docker build and startup logs, runtime image inspection and HTTP smoke assertions"
     }
+  },
+  "phase9Verification": {
+    "testsPassed": 170,
+    "testFilesPassed": 12,
+    "testsSkipped": 0,
+    "simulationPostgresTestsPassed": 5,
+    "propertyFinancialCasesPassed": 2000,
+    "propertyExhaustiveComparisonsPassed": 500,
+    "propertySeeds": [901501, 900502],
+    "goldenPassed": 40,
+    "goldenFailed": 0,
+    "greedyCounterexamples": 8,
+    "independentCheckerPassed": true,
+    "typecheckPassed": true,
+    "applicationBuildPassed": true,
+    "compose": {
+      "verificationImage": "sha256:93209c72a9060f48def1f9adebbd0fda506205c727f824b13bea3c3a92c1c43e",
+      "imageBuildMethod": "Phase 9 compiled application and migrations on the Phase 8C runtime base",
+      "fullMultistageBuild": "NOT VERIFIED",
+      "blocker": "Cloud Docker VFS storage exhaustion",
+      "replicas": ["backend1", "backend2"],
+      "backendMounts": 0,
+      "migrationsApplied": 4,
+      "nginxSimulationPassed": true,
+      "originalRevenueMinor": "1000",
+      "simulatedRevenueMinor": "900",
+      "revenueDifferencePercent": "-10.00",
+      "activeVersionPreserved": true
+    },
+    "sustainedPerformanceSource": "Phase 8A"
   },
   "compliance": [
     {
@@ -207,12 +237,38 @@
     },
     {
       "id": "R21",
-      "requirement": "Level 3, frontend and persistent refund transactions",
-      "status": "NOT VERIFIED",
-      "evidence": "Deferred by scope. The assessment covers the existing pure refund calculations.",
+      "requirement": "Read-only historical draft rule simulation",
+      "status": "PASS",
+      "evidence": "Five PostgreSQL integration tests and HTTP smoke exercise confirmation-time context, safe aggregates and read-only behavior.",
       "sources": [
-        "8B",
-        "8C"
+        "9"
+      ]
+    },
+    {
+      "id": "R22",
+      "requirement": "Level 3 property-based financial and optimality checks",
+      "status": "PASS",
+      "evidence": "2,000 fast-check cases passed, including 500 exact independent price and tie-breaking comparisons.",
+      "sources": [
+        "9"
+      ]
+    },
+    {
+      "id": "R23",
+      "requirement": "Frontend and persistent refund transactions",
+      "status": "NOT VERIFIED",
+      "evidence": "Deferred by scope. Pure refund calculations are covered.",
+      "sources": [
+        "9"
+      ]
+    },
+    {
+      "id": "R24",
+      "requirement": "Full Phase 9 image build via repository Dockerfile",
+      "status": "NOT VERIFIED",
+      "evidence": "Cloud VFS storage exhaustion blocked the full build. Runtime image fallback passed on both replicas.",
+      "sources": [
+        "9"
       ]
     }
   ],

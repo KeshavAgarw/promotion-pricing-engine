@@ -35,6 +35,7 @@ export class CustomerService {
 export async function readCustomerHistory(
   db: Pick<Database, 'select' | 'selectDistinctOn'>,
   customerId: string, pricedAt: Date, rules: readonly PromotionRule[],
+  beforeConfirmation = false,
 ): Promise<CustomerContext> {
   const monthStart = new Date(pricedAt);
   monthStart.setUTCDate(1);
@@ -51,7 +52,7 @@ export async function readCustomerHistory(
   }).from(redemptions).where(and(
     eq(redemptions.customerId, customerId),
     inArray(redemptions.ruleId, cooldownIds),
-    lte(redemptions.redeemedAt, pricedAt),
+    beforeConfirmation ? lt(redemptions.redeemedAt, pricedAt) : lte(redemptions.redeemedAt, pricedAt),
   )).orderBy(redemptions.ruleId, desc(redemptions.redeemedAt), redemptions.id);
 
   return {
