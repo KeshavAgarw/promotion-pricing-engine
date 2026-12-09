@@ -301,25 +301,46 @@ iterations and search-budget failures. Keep PostgreSQL durability enabled
 for comparison. Record the deployment and load-generator resources with
 the report.
 
-The measured 60-second run offered **200 requests/s** and sustained
-**136.583 successful requests/s** at **5,621.819 ms p95**. It dropped
-**3,798 iterations** and recorded **zero failed started requests** and
-**zero optimisation-budget failures**. Both throughput and latency
-targets were missed. Pool acquisition and PostgreSQL WAL waits dominated
-the shared Cloud run. See the
-[design reference](docs/design-reference.md) for the measured bottleneck
-and suggested follow-up.
+Both runs offered 200 requests/s for 60 measured seconds after a
+12-second warm-up, using 30 cart lines and 500 active rules.
+
+| Run | Successful requests/s | Successful quote p95 | Dropped iterations | Failed started requests |
+| --- | ---: | ---: | ---: | ---: |
+| Phase 8A Cloud | 136.583 | 5,621.819 ms | 3,798 | 0 |
+| Phase 10C local | 91.833 | 7,895.391 ms | 6,483 | 8 |
+
+Both runs recorded zero search-budget failures. The targets of 200
+successful requests/s and p95 below 50 ms remain unmet. In the local run,
+k6 and the application shared laptop resources. The benchmark collected
+zero profiling samples. The observed pool counts of 10 active and 190
+waiting suggest database connection contention as a possible local
+bottleneck. Cloud profiling measured 5,329.461 ms p95 pool acquisition
+and sampled PostgreSQL WAL write and sync waits. See the
+[local benchmark export](assessment-sustained-local.json) and
+[verification report](docs/assessment-verification.md).
 
 ## Verification and limitations
 
-- The final suite ran 170 tests against real PostgreSQL, including
-  simulation integration tests and 2,000 fast-check cases. The
-  application build, TypeScript check and quick assessment passed.
-- The distributed evidence covers 200 historical replays, atomic rule
-  activation, concurrent restricted redemption and recovery. The Phase 9
-  image-based smoke verified all four migrations and matching simulation
-  results on both replicas. The full final Dockerfile build requires
-  verification on a host with sufficient disk.
+- The Phase 10D local full assessment returned `ok: true`. TypeScript
+  checking and the application build passed. All 170 automated tests
+  passed with real PostgreSQL, zero failures and zero skips, including
+  12 negative checker tests. All 40 golden carts passed, including eight
+  greedy counterexamples. The host suite ran on Node.js v22.14.0.
+- The distributed checks passed publication, replica consistency,
+  200 exact historical quote replays and restart recovery. Each of three
+  rounds of 200 concurrent redemption requests produced one purchase,
+  one restricted redemption and 199 replacement quotes.
+- Both backend containers ran Node.js v24.23.0 on image `b28c9d8bc65f`.
+  All four Compose services were healthy after recovery and the health
+  endpoint returned `{"status":"ok"}`. The local no-cache Dockerfile build
+  is verified by the completed Buildx record and matching image digest.
+  A separate-host Compose build remains unverified.
+- Nginx diagnostic quote p95 was 15.083 ms over 25 probes. The sustained
+  200 requests/s workload is measured by the separate 60-second k6 runs
+  above. Both sustained targets remain unmet. See the
+  [full assessment export](assessment-full-local.json) and
+  [verification report](docs/assessment-verification.md).
+
 - Exact candidate generation and search have explicit budgets. A request
   can fail when combinations grow too large. Simulation compares the
   recorded order sample and depends on complete immutable history.

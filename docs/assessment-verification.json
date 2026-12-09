@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "phase": "10A",
+  "phase": "10D",
   "sources": {
     "8A": {
       "commit": "ceb98f7",
@@ -13,6 +13,14 @@
     "8C": {
       "cleanCheckoutCommit": "de05191fc09999eb60fd52df0a19e594a432de5f",
       "evidence": "Fresh Vitest JSON, clean-clone Docker build and startup logs, runtime image inspection and HTTP smoke assertions"
+    },
+    "10C": {
+      "benchmarkArtifact": "../assessment-sustained-local.json",
+      "evidence": "Existing local k6 export and Phase 10C Windows verification commands"
+    },
+    "10D": {
+      "assessmentArtifact": "../assessment-full-local.json",
+      "evidence": "Successful local full assessment, live Compose inspection and Buildx history inspect and logs"
     }
   },
   "phase9Verification": {
@@ -68,6 +76,88 @@
     "sustainedPerformanceRerun": false,
     "sustainedPerformanceSource": "Phase 8A"
   },
+  "phase10cVerification": {
+    "platform": "Windows",
+    "nodeVersion": "22.14.0",
+    "packageNodeRequirement": ">=24",
+    "typecheck": { "command": "npm run typecheck", "exitCode": 0 },
+    "applicationBuild": { "command": "npm run build", "exitCode": 0 },
+    "quickAssessment": {
+      "command": "npm run assessment:quick",
+      "initialSandboxAttempt": { "exitCode": 1, "error": "Node subprocess launches returned EPERM" },
+      "outsideSandboxRetry": { "exitCode": 0 },
+      "automatedTests": { "passed": 145, "failed": 0, "skipped": 0, "negativeCheckerTestsPassed": 12 },
+      "goldenPassed": 40,
+      "goldenFailed": 0,
+      "greedyCounterexamples": 8,
+      "postgres": "excluded by quick mode",
+      "distributed": "excluded by quick mode"
+    },
+    "refundTest": { "timeoutMs": 30000, "seededQuotes": 2000, "refundOrders": 2, "passed": true }
+  },
+  "phase10dVerification": {
+    "mode": "full",
+    "ok": true,
+    "hostNodeVersion": "22.14.0",
+    "automatedTests": {
+      "status": "passed",
+      "passed": 170,
+      "failed": 0,
+      "skipped": 0,
+      "postgres": true,
+      "negativeCheckerTests": 12
+    },
+    "golden": {
+      "passed": 40,
+      "failed": 0,
+      "greedyCounterexamples": 8
+    },
+    "typecheckPassed": true,
+    "applicationBuildPassed": true,
+    "compose": {
+      "configPassed": true,
+      "startupCommand": "docker compose up --no-build --wait",
+      "healthyServicesAfterRecovery": [
+        "backend1",
+        "backend2",
+        "db",
+        "nginx"
+      ],
+      "healthResponse": {
+        "status": "ok"
+      },
+      "backendNodeVersion": "24.23.0",
+      "sharedBackendImage": "sha256:b28c9d8bc65fda95520d1cbbf2e35a2e94ce3c74ce4e5d689bf2dfcbfc324947",
+      "dockerfileBuild": {
+        "status": "PASS",
+        "buildxRecordId": "3oxbb7z92wy02sygusej4v8a8",
+        "vcsRevision": "e28d5f4b0d15b286f6fe758c6278144cdb0fe8fb",
+        "noCache": true,
+        "stepsCompleted": 16,
+        "cachedSteps": 0,
+        "imageDigest": "sha256:b28c9d8bc65fda95520d1cbbf2e35a2e94ce3c74ce4e5d689bf2dfcbfc324947"
+      }
+    },
+    "distributed": {
+      "status": "passed",
+      "exactHistoricalReplays": 200,
+      "publicationPassed": true,
+      "distributedConsistencyPassed": true,
+      "restartRecoveryPassed": true,
+      "redemptionRounds": 3,
+      "requestsPerRound": 200,
+      "purchasesPerRound": 1,
+      "redemptionsPerRound": 1,
+      "replacementQuotesPerRound": 199
+    },
+    "diagnosticQuoteP95Ms": {
+      "nginx": 15.083,
+      "backend1": 15.151,
+      "backend2": 13.503
+    },
+    "diagnosticRequestsPerEndpoint": 25,
+    "sustainedPerformanceRerun": false
+  },
   "compliance": [
     {
       "id": "R01",
@@ -102,20 +192,22 @@
       "id": "R04",
       "requirement": "40 golden carts",
       "status": "PASS",
-      "evidence": "40 passed and 0 failed. The golden fixture source contains G01 through G40.",
+      "evidence": "Phase 10D full mode passed all 40 golden carts, G01 through G40, with zero failures.",
       "sources": [
         "8B",
-        "8C"
+        "8C",
+        "10D"
       ]
     },
     {
       "id": "R05",
       "requirement": "At least eight distinct greedy counterexamples",
       "status": "PASS",
-      "evidence": "8 counterexamples, G33–G40, each beat the documented nominal-savings greedy strategy.",
+      "evidence": "Phase 10D confirmed eight counterexamples, G33–G40, each beating nominal-savings greedy selection.",
       "sources": [
         "8B",
-        "8C"
+        "8C",
+        "10D"
       ]
     },
     {
@@ -141,28 +233,31 @@
       "id": "R08",
       "requirement": "Immutable historical versions and 200 exact quote replays",
       "status": "PASS",
-      "evidence": "The real Compose harness independently checked 200 persisted historical replays. Fresh-image HTTP smoke also persisted and replayed a quote.",
+      "evidence": "The local full assessment independently verified 200 exact persisted historical quote replays.",
       "sources": [
         "8B",
-        "8C"
+        "8C",
+        "10D"
       ]
     },
     {
       "id": "R09",
       "requirement": "Atomic rule publication across two replicas",
       "status": "PASS",
-      "evidence": "Both replicas served verified traffic. The harness checked one deliberately held old quote and 48 explicitly post-publication quotes, plus concurrent publication and failure boundaries.",
+      "evidence": "Both replicas served verified traffic. Local full mode checked 176 continuous quotes, 48 post-publication quotes and one held old quote. Publication failure boundaries passed.",
       "sources": [
-        "8B"
+        "8B",
+        "10D"
       ]
     },
     {
       "id": "R10",
       "requirement": "200 concurrent confirmations with one restricted redemption",
       "status": "PASS",
-      "evidence": "Three Nginx-routed rounds of 200 attempts each reconciled one order, visit and restricted redemption, with 199 persisted reconfirmation quotes and the winning retry.",
+      "evidence": "Three local rounds sent 200 concurrent requests each. Each reconciled one order, one visit, one restricted redemption, one winning key and 199 replacement quotes.",
       "sources": [
-        "8B"
+        "8B",
+        "10D"
       ]
     },
     {
@@ -179,28 +274,31 @@
       "id": "R12",
       "requirement": "Replica and PostgreSQL restart/recovery",
       "status": "PASS",
-      "evidence": "Compose exercised peer loss, stopped and restarted replicas, and recovered durable quotes, rule versions, orders and redemptions after restarting PostgreSQL.",
+      "evidence": "Local full mode confirmed both backends and PostgreSQL recovered, including quote replay, historical rules, order and redemption state and recovery of a lost purchase response.",
       "sources": [
-        "8B"
+        "8B",
+        "10D"
       ]
     },
     {
       "id": "R13",
       "requirement": "Independent invariant checker",
       "status": "PASS",
-      "evidence": "12 negative tests detected corrupt evidence. 250 seeded end-to-end comparisons checked exact small-case results, determinism and refund invariants.",
+      "evidence": "All 12 negative checker tests passed in local full mode. Earlier independent comparisons covered 250 seeded small cases.",
       "sources": [
         "8B",
-        "8C"
+        "8C",
+        "10D"
       ]
     },
     {
       "id": "R14",
       "requirement": "Reproducible seeded fixtures and assessment runner",
       "status": "PASS",
-      "evidence": "Phase 8B full mode reported 163 passes with zero skips. Golden, generator and checker commands are in the README. The k6 fixture uses 30 lines and 500 rules.",
+      "evidence": "Local full mode passed 170 automated tests with real PostgreSQL and zero failures or skips. Golden, generator and checker commands are in the README. The k6 fixture uses 30 lines and 500 rules.",
       "sources": [
-        "8B"
+        "8B",
+        "10D"
       ]
     },
     {
@@ -235,27 +333,30 @@
       "id": "R18",
       "requirement": "Sustain 200 successful pricing requests per second",
       "status": "FAIL",
-      "evidence": "200 rps offered yielded 136.583 successful rps, 8,195 successes and 3,798 dropped iterations in 60 seconds.",
+      "evidence": "Cloud sustained 136.583 successful requests/s and local sustained 91.833 at 200 offered requests/s.",
       "sources": [
-        "8A"
+        "8A",
+        "10C"
       ]
     },
     {
       "id": "R19",
       "requirement": "Sustained quote latency below 50 ms p95",
       "status": "FAIL",
-      "evidence": "Measured p95 was 5,621.819 ms. Started-request failures and search-budget failures were both zero.",
+      "evidence": "Successful quote p95 was 5,621.819 ms in Cloud and 7,895.391 ms locally.",
       "sources": [
-        "8A"
+        "8A",
+        "10C"
       ]
     },
     {
       "id": "R20",
       "requirement": "Performance diagnosis on separate generator/application hosts",
       "status": "PARTIAL",
-      "evidence": "Same-host profiling and an isolated static generator control passed. A separate-host durable run and per-process CPU/statement attribution are pending.",
+      "evidence": "Cloud collected same-host profiling and ran an isolated static generator control. The shared-laptop run collected zero profiling samples. A separate-host durable run and per-process CPU/statement attribution are pending.",
       "sources": [
-        "8A"
+        "8A",
+        "10C"
       ]
     },
     {
@@ -287,12 +388,13 @@
     },
     {
       "id": "R24",
-      "requirement": "Full Phase 9 image build via repository Dockerfile",
-      "status": "NOT VERIFIED",
-      "evidence": "A Phase 10A clean-source no-cache retry failed before npm ci could run because Docker VFS ran out of disk. The Phase 9 runtime image fallback passed on both replicas.",
+      "requirement": "Final multistage image build via repository Dockerfile",
+      "status": "PASS",
+      "evidence": "Local Buildx history confirms a no-cache multistage Dockerfile build whose exported image digest matches both healthy replicas.",
       "sources": [
         "9",
-        "10A"
+        "10A",
+        "10D"
       ]
     }
   ],
@@ -766,6 +868,37 @@
     },
     "cloudBuildAdaptation": "Temporary BuildKit secret mounts the Cloud proxy CA for npm. No project Dockerfile changes.",
     "cloudStorageRecovery": "The VFS layer store exhausted disk during image build and then PostgreSQL initdb. Removed disposable runtime containers and build cache, preserved the pre-existing PostgreSQL volume, and recreated the isolated verification stack successfully."
+  },
+  "localPerformance": {
+    "source": "10C",
+    "comparisonSource": "8A",
+    "benchmarkRerun": false,
+    "status": "FAIL",
+    "targets": {
+      "successfulRequestsPerSecond": { "minimum": 200, "met": false },
+      "p95Ms": { "exclusiveMaximum": 50, "met": false }
+    },
+    "windowSeconds": 60,
+    "warmupSeconds": 12,
+    "cartLines": 30,
+    "activeRules": 500,
+    "offeredRequestsPerSecond": 200,
+    "startedRequestsPerSecond": 91.96666666666667,
+    "successfulRequestsPerSecond": 91.83333333333333,
+    "startedRequests": 5518,
+    "successfulRequests": 5510,
+    "latencyMs": { "p50": 4010.85, "p95": 7895.391, "p99": 9606.441 },
+    "lookupLatencyMs": { "p50": 644.697, "p95": 2806.926, "p99": 3379.781 },
+    "droppedIterations": 6483,
+    "failedStartedRequests": 8,
+    "startedRequestErrorRate": 0.0014498006524102935,
+    "searchBudgetFailures": 0,
+    "separateGeneratorHost": false,
+    "resourceSharing": "k6 and the application shared laptop resources.",
+    "profileSamples": 0,
+    "observedPoolActive": 10,
+    "observedPoolWaiting": 190,
+    "diagnosis": "The observed pool counts suggest database connection contention as a possible local bottleneck. With zero local profiling samples, pool-acquisition latency and PostgreSQL WAL waits remain Cloud measurements."
   },
   "performance": {
     "status": "FAIL",

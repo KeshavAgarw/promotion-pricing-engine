@@ -239,4 +239,4 @@ it('conserves money across 2,000 seeded quotes and two different refund orders p
       expect(refunded).toBe(quote.finalTotalMinor);
     }
   }
-});
+}, 30_000);

@@ -1,0 +1,35 @@
+{
+  "seconds": 60,
+  "warmup": 12,
+  "cartLines": 30,
+  "activeRules": 500,
+  "stages": [
+    {
+      "offeredRps": 200,
+      "achievedRps": 91.96666666666667,
+      "successfulRps": 91.83333333333333,
+      "attempted": 5518,
+      "successful": 5510,
+      "errors": 8,
+      "errorRate": 0.0014498006524102935,
+      "dropped": 6483,
+      "budgetFailures": 0,
+      "backend1": 2754,
+      "backend2": 2756,
+      "successfulLatencyMsP50P95P99": [
+        4010.85,
+        7895.391,
+        9606.441
+      ],
+      "lookupMsP50P95P99": [
+        644.697,
+        2806.926,
+        3379.781
+      ],
+      "profileSamples": 0,
+      "profileMsP50P95P99": {},
+      "observedPoolActive": 10,
+      "observedPoolWaiting": 190
+    }
+  ]
+}

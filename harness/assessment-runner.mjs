@@ -36,8 +36,16 @@ try {
     if (checks.composeConfig.status === 'passed') run('composeStartup', 'docker', ['compose', 'up', '--no-build', '--wait']);
     else checks.composeStartup = { status: 'skipped', reason: 'Compose configuration failed' };
   }
-  run('typecheck', 'npm', ['run', 'typecheck']);
-  run('applicationBuild', 'npm', ['run', 'build']);
+  run('typecheck', process.execPath, [
+  'node_modules/typescript/bin/tsc',
+  '--noEmit'
+  ]);
+
+  run('applicationBuild', process.execPath, [
+  'node_modules/typescript/bin/tsc',
+  '-p',
+  'tsconfig.build.json'
+  ]);
   const reportPath = join(tmp, 'vitest.json');
   const local = !full || !dbConfigured;
   run('automatedTests', process.execPath, ['node_modules/vitest/vitest.mjs', 'run',
