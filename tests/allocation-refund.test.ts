@@ -1,3 +1,4 @@
+import { seededRandom } from '../harness/assessment/random.js';
 import { describe, expect, it } from 'vitest';
 import { allocateDiscounts } from '../src/engine/allocation.js';
 import { cartUnitId } from '../src/engine/cart.js';
@@ -180,11 +181,7 @@ describe('immutable unit refunds', () => {
 });
 
 it('conserves money across 2,000 seeded quotes and two different refund orders per quote', () => {
-  let seed = 0x54c09b37;
-  const random = (limit: number) => {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    return Math.floor(seed / 2 ** 32 * limit);
-  };
+  const random = seededRandom(0x54c09b37);
   const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
 
   for (let iteration = 0; iteration < 2_000; iteration++) {

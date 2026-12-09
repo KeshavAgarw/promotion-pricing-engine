@@ -5,6 +5,10 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { Pool } from 'pg';
 
+const assessment = process.env.ASSESSMENT_CHECK === '1'
+  ? await import('../dist/assessment/harness/assessment/invariants.js')
+  : undefined;
+
 const exec = promisify(execFile);
 const base = process.env.BASE_URL ?? 'http://127.0.0.1:3000';
 const db = new Pool({ connectionString: process.env.DATABASE_URL
@@ -45,6 +49,28 @@ const redeem = (id, key) => request(`/quotes/${id}/redeem`, {}, { 'idempotency-k
 const compose = (...args) => exec('docker', ['compose', ...args], { timeout: 60_000, maxBuffer: 4 * 1024 * 1024 });
 const pointer = async () => (await db.query('select version_id from active_version')).rows[0].version_id;
 const log = (name, data) => console.log(JSON.stringify({ name, ...data }));
+
+async function storedQuote(id) {
+  const { rows: [row] } = await db.query(`select q.id, q.version_id as "versionId",
+    q.algorithm_version as "algorithmVersion", q.cart, q.context, q.result, v.rules
+    from quotes q join rule_versions v on v.id=q.version_id where q.id=$1`, [id]);
+  assert(row, `Missing persisted quote/rule version for ${id}`);
+  const { rules, ...quote } = row;
+  return { quote, version: { id: quote.versionId, rules } };
+}
+
+async function assessOrder(order) {
+  if (!assessment) return;
+  const { quote, version } = await storedQuote(order.quoteId);
+  const { rows: orders } = await db.query(`select id, quote_id as "quoteId", customer_id as "customerId",
+    version_id as "versionId", confirmed_at::text as "confirmedAt", result from orders where customer_id=$1`, [order.customerId]);
+  const { rows: visits } = await db.query(`select order_id as "orderId", customer_id as "customerId",
+    visited_at::text as "visitedAt" from customer_visits where customer_id=$1`, [order.customerId]);
+  const { rows: redemptions } = await db.query(`select order_id as "orderId", quote_id as "quoteId",
+    customer_id as "customerId", version_id as "versionId", rule_id as "ruleId",
+    redeemed_at::text as "redeemedAt" from redemptions where customer_id=$1`, [order.customerId]);
+  assert.deepEqual(assessment.checkPurchaseHistory({ orders, visits, redemptions, quotes: [quote], versions: [version] }), []);
+}
 
 async function direct(instance, path, payload, headers = {}, count = 1) {
   const program = `
@@ -167,7 +193,16 @@ try {
   try {
     for (const id of [oldId, newId, oldId, newId]) {
       publishMs.push((await publish(id)).ms);
-      after.push(...await batches(12, 6, async () => verify(await quote(), id)));
+      after.push(...await batches(12, 6, async () => {
+        const result = verify(await quote(), id);
+        if (assessment) {
+          const saved = await storedQuote(result.body.id);
+          assert.equal(saved.quote.versionId, id);
+          assert.deepEqual(saved.quote.result, result.body.result);
+          assert.deepEqual(assessment.checkPricing({ ...saved.quote, rules: saved.version.rules }, saved.quote.result), []);
+        }
+        return result;
+      }));
     }
   } finally {
     running = false;
@@ -183,9 +218,14 @@ try {
     const replay = status(await request(`/quotes/${original.id}/replay`), 200);
     assert.equal(replay.body.matches, true);
     assert.deepEqual(replay.body.result, original.result);
+    if (assessment) {
+      const { quote: persisted, version } = await storedQuote(original.id);
+      assert.deepEqual(persisted.result, original.result);
+      assert.deepEqual(assessment.checkHistorical(persisted, version, replay.body), []);
+    }
   });
   log('publication', {
-    continuousQuotes: flowing.length, postPublicationQuotes: after.length, heldOldQuote: 1, exactReplays: 200, replicas,
+    continuousQuotes: flowing.length, postPublicationQuotes: after.length, heldOldQuote: 1, exactReplays: 200, replicas, independentChecks: Boolean(assessment),
     publicationMs: summary(publishMs), duringPublicationMs: summary(flowing.map(({ ms }) => ms)),
     activeLookupMs: summary(flowing.map(timing)),
   });
@@ -224,10 +264,18 @@ try {
   });
   assert.equal(await pointer(), newId);
   let transientErrors = 0;
+  let healthySince;
   await waitFor(async () => {
     const result = await request('/health');
-    if (result.status !== 200) transientErrors++;
-    return result.status === 200 && result.instance === 'backend2';
+    if (result.status !== 200 || result.instance !== 'backend2') {
+      if (result.status !== 200) transientErrors++;
+      healthySince = undefined;
+      return false;
+    }
+    healthySince ??= performance.now();
+    // A single round-robin hit is not evidence that DNS/passive failover settled.
+    // Probe across the configured two-second DNS/failure window before a POST.
+    return performance.now() - healthySince >= 3_000;
   }, 'Nginx surviving backend');
   await publish(oldId);
   await compose('up', '--no-build', '--no-deps', '--wait', 'backend1');
@@ -285,13 +333,14 @@ try {
       (select count(*)::int from confirmation_keys where quote_id=any($6::uuid[]) and replacement_quote_id is not null) replacements`,
       [customer, order.id, restricted, restrictedId, order.quoteId, originals.map(({ body }) => body.id)]);
     assert.deepEqual(counts, { orders: 1, visits: 1, matching_visits: 1, redemptions: 1, matching_redemptions: 1, winning_keys: 1, replacements: 199 });
+    await assessOrder(order);
     const peer = replicas.find((instance) => instance !== result.instance);
     const [retried] = await direct(peer, `/quotes/${order.quoteId}/redeem`, {}, { 'idempotency-key': key });
     assert.equal(retried.instance, peer);
     assert.deepEqual(status(retried, 201).body, result.body);
     witness = order;
     log('redemption', {
-      round, counts, replicaRequests: Object.fromEntries(replicas.map((instance) =>
+      round, counts, independentChecks: Boolean(assessment), replicaRequests: Object.fromEntries(replicas.map((instance) =>
         [instance, attempts.filter(({ result }) => result.instance === instance).length])),
       confirmationMs: summary(attempts.map(({ result }) => result.ms)),
       lockQueryMs: summary(attempts.map(({ result }) => timing(result))),

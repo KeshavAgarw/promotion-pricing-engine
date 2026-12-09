@@ -10,7 +10,13 @@
     "build": "tsc -p tsconfig.build.json",
     "start": "node --env-file-if-exists=.env dist/server.js",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build:assessment": "tsc -p tsconfig.assessment.json",
+    "assessment:golden": "npm run --silent build:assessment && node dist/assessment/harness/assessment/golden-runner.js",
+    "assessment:quick": "npm run --silent build:assessment && node harness/assessment-runner.mjs quick",
+    "assessment:full": "npm run --silent build:assessment && node harness/assessment-runner.mjs full",
+    "assessment:generate": "npm run --silent build:assessment && node dist/assessment/harness/assessment/data-generator.js",
+    "assessment:check": "npm run --silent build:assessment && node dist/assessment/harness/assessment/check-cli.js"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.0",

@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "allowJs": true,
+    "outDir": "./dist/assessment",
+    "sourceMap": true
+  },
+  "include": ["harness/assessment/**/*.ts", "harness/assessment/load-fixture.js"]
+}

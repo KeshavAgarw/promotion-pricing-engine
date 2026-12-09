@@ -1,9 +1,11 @@
+import { seededRandom } from '../harness/assessment/random.js';
 import { describe, expect, it } from 'vitest';
+import { bruteForce, evaluate } from '../harness/assessment/exhaustive.js';
 import { generatePromotionCandidates } from '../src/engine/candidate-generator.js';
 import { expandCart } from '../src/engine/cart.js';
 import { optimizePromotions, SearchBudgetExceededError } from '../src/engine/optimizer.js';
 import { priceCart } from '../src/engine/price-cart.js';
-import type { Cart, CartUnit } from '../src/types/cart.js';
+import type { Cart } from '../src/types/cart.js';
 import type { PromotionCandidate, PromotionRule } from '../src/types/promotion.js';
 
 const context = { pricedAt: '2026-03-15T12:00:00Z' };
@@ -31,72 +33,6 @@ function candidate(id: string, savingsMinor: number, consumedUnitIds: readonly s
   overrides: Partial<PromotionCandidate> = {}): PromotionCandidate {
   return { ...metadata, id, ruleId: id, savingsMinor, consumedUnitIds, rewardUnitIds: [],
     scope: 'unit', ruleType: 'bundle', maxApplicationsPerQuote: null, ...overrides };
-}
-
-const difference = (a: string, b: string) => a === b ? 0 : a < b ? -1 : 1;
-
-// Independent subset evaluator. Check constraints pairwise and reconstruct the
-// price from scratch without using the production search, bound, or state.
-function evaluate(units: readonly CartUnit[], selection: PromotionCandidate[]) {
-  const single = (p: PromotionCandidate) => ['fixed', 'percentage'].includes(p.ruleType);
-  for (const [index, a] of selection.entries()) {
-    for (const b of selection.slice(index + 1)) {
-      if (a.ruleId === b.ruleId) {
-        if (a.maxApplicationsPerQuote || b.maxApplicationsPerQuote) return;
-      } else if (!a.stackable || !b.stackable || (a.exclusivityGroup && a.exclusivityGroup === b.exclusivityGroup)) {
-        return;
-      }
-      const overlap = a.consumedUnitIds.filter((id) => b.consumedUnitIds.includes(id));
-      if (overlap.length && !(single(a) && single(b) && a.stackable && b.stackable)) return;
-    }
-  }
-  const reserved = selection.flatMap((p) => p.consumedUnitIds);
-  if (selection.some((p) => p.requiredReservedUnitIds?.some((id) => !reserved.includes(id)))) return;
-
-  const orderedForPricing = selection.slice().sort((a, b) =>
-    (a.scope === b.scope ? 0 : a.scope === 'unit' ? -1 : 1)
-    || b.savingsMinor - a.savingsMinor || b.priority - a.priority
-    || difference(a.ruleId, b.ruleId) || difference(a.id, b.id),
-  );
-  const perUnit = new Map(units.map((unit) => [unit.id, unit.unitPriceMinor]));
-  let remaining = units.reduce((total, unit) => total + unit.unitPriceMinor, 0);
-  for (const offer of orderedForPricing) {
-    let saving = offer.savingsMinor;
-    if (single(offer)) {
-      const id = offer.consumedUnitIds[0];
-      const prior = perUnit.get(id)!;
-      saving = Math.min(saving, prior);
-      perUnit.set(id, prior - saving);
-    } else if (offer.scope === 'order') {
-      saving = Math.min(saving, remaining);
-    }
-    if (saving <= 0) return;
-    remaining -= saving;
-  }
-  const ordered = selection.slice().sort((a, b) =>
-    b.priority - a.priority || difference(a.ruleId, b.ruleId) || difference(a.id, b.id));
-  return { remaining, ordered };
-}
-
-function bruteForce(units: readonly CartUnit[], candidates: PromotionCandidate[]) {
-  let best = evaluate(units, [])!;
-  const prefer = (left: typeof best, right: typeof best) => {
-    if (left.remaining !== right.remaining) return left.remaining < right.remaining;
-    const mismatched = left.ordered.findIndex((offer, i) =>
-      i < right.ordered.length && offer.priority !== right.ordered[i].priority);
-    if (mismatched >= 0) return left.ordered[mismatched].priority > right.ordered[mismatched].priority;
-    if (left.ordered.length !== right.ordered.length) return left.ordered.length < right.ordered.length;
-    const different = left.ordered.findIndex((offer, i) => offer.id !== right.ordered[i].id);
-    if (different < 0) return false;
-    const a = left.ordered[different];
-    const b = right.ordered[different];
-    return a.ruleId === b.ruleId ? a.id < b.id : a.ruleId < b.ruleId;
-  };
-  for (let mask = 1; mask < 2 ** candidates.length; mask++) {
-    const trial = evaluate(units, candidates.filter((_, i) => (mask & (1 << i)) !== 0));
-    if (trial && prefer(trial, best)) best = trial;
-  }
-  return best;
 }
 
 describe('exact pricing', () => {
@@ -318,11 +254,7 @@ describe('independent optimiser checks', () => {
   });
 
   it('matches exhaustive subset search on 2,100 reproducible random carts and candidate sets', () => {
-    let seed = 0x7265f00d;
-    const random = (limit: number) => {
-      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-      return Math.floor(seed / 2 ** 32 * limit);
-    };
+    const random = seededRandom(0x7265f00d);
     for (let run = 0; run < 2_100; run++) {
       const pool = units.slice(0, 2 + random(5)).map((unit) => ({ ...unit, unitPriceMinor: 30 + random(71) }));
       const offers: PromotionCandidate[] = [];

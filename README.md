@@ -974,3 +974,118 @@ and measured 21.454 /
 serial loopback HTTP fixture measured 11.236 /
 30.130 ms p50 / p95 and persisted all measured
 and warm-up quotes.
+
+## Phase 8B assessment verification
+
+The 40 self-authored golden cases in `harness/assessment/golden-cases.ts`
+are a separate test pack from any official assessment material. Each
+case stores an ordered cart, rule set, fixed pricing timestamp, optional
+customer history, and independently reasoned expected totals and applied
+savings. Relevant cases include expected rejections, allocations or
+refunds. The runner reports each case, mismatch details, and aggregate
+results in JSON. The eight adversarial cases use five types of conflict,
+including unit reservations, global stackability, exclusivity, customer
+limits and caps. The greedy baseline takes the largest nominal saving
+first, breaks ties by stable rule and candidate ID, and never revisits a
+rejected candidate.
+
+The independent checker does not call production optimisation or
+allocation. It reconciles units, lines, applied amounts, refunds and
+trace entries against the original inputs. For small cases the independent
+enumerator builds possible applications from cart subsets and the
+exhaustive solver prices all subsets to verify optimality and tie-breaking.
+That reference is limited to ten units and twenty candidates. Financial
+reconciliation and selected-promotion checks alone do not establish
+global optimality for larger carts. Historical and purchase checks need
+the original records. The Compose harness reads persisted quotes, rules,
+orders, visits and redemptions from PostgreSQL and uses synchronized
+publication checks. It covers the records created by the harness.
+Negative tests corrupt only in-memory evidence.
+
+### Commands
+
+```sh
+npm run --silent assessment:golden > golden.json
+npm run --silent assessment:quick > assessment-quick.json
+
+# Use a disposable assessment database. The harness restarts replicas
+# and PostgreSQL and creates persistent test records.
+docker compose up --build --wait
+TEST_DATABASE_URL=postgresql://pricing:pricing@127.0.0.1:5432/postgres \
+  npm run --silent assessment:full > assessment-full.json
+
+npm run --silent assessment:generate -- random --seed 7265 --index 10 --count 1
+npm run --silent assessment:check -- evidence.json
+```
+
+Quick mode marks PostgreSQL and Docker checks skipped. Full mode fails
+if required infrastructure or evidence is missing. Set `DATABASE_URL`
+and `BASE_URL` if the Compose deployment uses nondefault addresses.
+`assessment:check` takes a JSON evidence file or stdin. Pricing evidence
+uses `kind: "pricing"`, `inputs`, and `result`, with optional `exact`,
+`repeated`, `reordered`, and refund evidence. Historical evidence has
+`kind: "historical"` and `args` in the order quote, version, replay,
+optional admitted version. Purchase evidence has `kind: "purchase"` and
+`records` containing orders, quotes, versions, visits and redemptions.
+
+The generator modes are `golden`, `random`, `historical`, `concurrent`,
+`load`, and `load-random`. Record the seed and index from a random
+failure and reuse them with `--count 1`. Generated datasets accept
+`--seed`, `--index` and `--count` where applicable. Random and historical
+datasets also accept `--lines` and `--rules`. The `load` mode exports the
+unchanged 30-line, 500-rule k6 fixture. `load-random` produces a separate
+configurable scenario without filtering it by difficulty. Sustained
+performance verification remains Phase 8C.
+
+### Golden case index
+
+| ID | Scenario |
+|---|---|
+| G01 | No offers |
+| G02 | Unmatched product |
+| G03 | Percentage by product |
+| G04 | Percentage by category |
+| G05 | Fixed amount per unit |
+| G06 | Fixed discount capped at price |
+| G07 | Percentage rounds down per unit |
+| G08 | Free unit has zero percentage savings |
+| G09 | Cheapest eligible reward |
+| G10 | Repeated Buy X Get Y |
+| G11 | Missing Buy X qualifier |
+| G12 | Bundle reaches fixed package price |
+| G13 | Bundle cannot fill both slots from one unit |
+| G14 | Order threshold equality |
+| G15 | Order threshold missed by one |
+| G16 | Order percentage |
+| G17 | Nth visit qualifies in UTC month |
+| G18 | Nth visit rejects too-early customer |
+| G19 | Nth visit rejects too-late customer |
+| G20 | Anonymous shopper cannot receive restricted benefit |
+| G21 | Cooldown still active one millisecond early |
+| G22 | Cooldown ends at exactly thirty days |
+| G23 | Cooldown is specific to stable rule identity |
+| G24 | 10 percent and 15 percent share an exclusivity group |
+| G25 | Priority breaks a price tie |
+| G26 | Stable rule ID breaks equal-priority tie |
+| G27 | Stackable discounts on the same unit |
+| G28 | Order allocation and 666-minor-unit partial refund |
+| G29 | Order allocation follows item discounts |
+| G30 | Quantity refund selects earliest unrefunded unit |
+| G31 | Free reward refunds zero |
+| G32 | Order ignores zero-priced unit weights |
+| G33 | Two $20 shirts and a $10 cap |
+| G34 | One pair blocks two compatible bundles |
+| G35 | Non-stackable order offer versus disjoint unit savings |
+| G36 | Exclusivity allows repeats of the winning rule |
+| G37 | Cooldown slot belongs on the smaller eligible unit |
+| G38 | Clipped stack wastes an exclusivity group |
+| G39 | Reserve cheap reward to unlock dear reward |
+| G40 | Repeated non-stackable item rule beats one stackable application |
+
+The Phase 8B full verification passed all 40 golden cases and eight
+greedy counterexamples, with 163 automated tests and zero skips. The
+checker rejected all 12 corruption tests and matched the independent
+reference on 250 seeded end-to-end cases. Compose verified 200 exact
+historical replays, 48 post-publication quotes and three 200-attempt
+redemption rounds. Every round recorded one purchase and 199
+reconfirmation quotes. Replica and PostgreSQL restart recovery passed.
